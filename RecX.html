@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RecX</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300..700&family=Noto+Sans:wght@300..700&display=swap" rel="stylesheet">
+<style>
+
+:root{
+  --bg:#1d1d1d; --nav:#171717; --panel:#232323; --card:#2a2a2a; --card2:#262626;
+  --line:#343434; --line2:#2e2e2e;
+  --txt:#e9e9e9; --txt2:#d8d8d8; --mut:#9a9a9a; --mut2:#696969;
+  --orange:#ff6727; --orange-d:#d64100; --green:#68b631; --blue:#3860be;
+  --r-card:10px; --r-pill:50px; --r-btn:6.5px;
+  --maxw:1180px; --nav-h:64px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:'Noto Sans',system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;line-height:1.5;}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,.disp{font-family:'Jost','Noto Sans',sans-serif;letter-spacing:.2px}
+img{display:block;max-width:100%}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
+.icn{width:22px;height:22px;fill:currentColor;flex:none}
+.icn-sm{width:18px;height:18px;fill:currentColor;flex:none}
+
+/* ---------- NAV ---------- */
+header.nav{position:sticky;top:0;z-index:50;background:var(--nav);
+  border-bottom:1px solid var(--line2);height:var(--nav-h);display:flex;align-items:center}
+.nav .wrap{display:flex;align-items:center;gap:8px;width:100%}
+.logo{display:flex;align-items:center;gap:9px;font-family:'Jost',sans-serif;font-weight:700;
+  font-size:26px;letter-spacing:.5px;padding-right:10px}
+.logo .mark{width:30px;height:30px;border-radius:8px;background:var(--orange);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:19px;font-family:'Jost',sans-serif}
+.logo b{color:var(--orange)}
+.nav-links{display:flex;align-items:center;gap:4px;margin-left:6px}
+.nav-link{display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:var(--r-btn);
+  color:var(--txt2);font-weight:600;font-size:14.5px;transition:.15s}
+.nav-link:hover{background:#ffffff0f;color:#fff}
+.nav-spacer{flex:1}
+.nav-right{display:flex;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;
+  font-family:'Noto Sans',sans-serif;font-weight:700;font-size:14.5px;border-radius:var(--r-btn);
+  padding:10px 18px;transition:.15s;line-height:1}
+.btn-text{background:transparent;color:var(--txt2);padding:10px 14px}
+.btn-text:hover{background:#ffffff0f;color:#fff}
+.btn-orange{background:var(--orange);color:#fff}
+.btn-orange:hover{background:var(--orange-d)}
+.icon-btn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+  background:transparent;color:var(--txt2);border:0;cursor:pointer;transition:.15s}
+.icon-btn:hover{background:#ffffff0f;color:#fff}
+
+/* ---------- HERO SHOWCASE ---------- */
+main{padding:22px 0 60px}
+.showcase{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:26px}
+.show-card{position:relative;border-radius:var(--r-card);overflow:hidden;aspect-ratio:16/10;
+  background:var(--card);border:1px solid var(--line2);cursor:pointer;transition:.2s}
+.show-card:hover{transform:translateY(-3px);border-color:#4a4a4a}
+.show-card .bg{position:absolute;inset:0;background-size:cover;background-position:center;
+  background-color:#262626}
+.show-card .bg::after{content:"R";position:absolute;inset:0;display:grid;place-items:center;
+  font-family:'Jost',sans-serif;font-weight:700;font-size:92px;color:#ffffff07}
+.show-card.c1 .bg{background-image:radial-gradient(120% 120% at 20% 0%,#2b2b2b,#1e1e1e)}
+.show-card.c2 .bg{background-image:radial-gradient(120% 120% at 20% 0%,#2b2b2b,#1e1e1e)}
+.show-card.c3 .bg{background-image:radial-gradient(120% 120% at 20% 0%,#2b2b2b,#1e1e1e)}
+.show-card .shade{position:absolute;inset:0;
+  background:linear-gradient(to top,#000000b0 0%,#00000040 45%,#0000 72%)}
+.show-cta{position:absolute;left:18px;right:18px;bottom:16px;display:flex;align-items:flex-end;
+  justify-content:space-between;gap:10px}
+.show-cta .t{font-family:'Jost',sans-serif;font-weight:600;font-size:21px;color:#fff;
+  text-shadow:0 1px 6px #0007;line-height:1.15}
+.show-cta .arrow{width:30px;height:30px;border-radius:50%;background:#ffffff26;backdrop-filter:blur(3px);
+  display:grid;place-items:center;color:#fff;flex:none}
+.tag{position:absolute;top:13px;left:14px;background:#00000066;backdrop-filter:blur(3px);
+  color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;
+  padding:5px 10px;border-radius:var(--r-pill)}
+
+/* ---------- PILLS ---------- */
+.pills{display:flex;gap:11px;margin:4px 0 26px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:10px 20px;border-radius:var(--r-pill);
+  background:var(--card);border:1px solid var(--line);color:var(--txt2);font-weight:600;
+  font-size:14.5px;cursor:pointer;transition:.15s}
+.pill:hover{background:#323232;color:#fff;border-color:#454545}
+.pill.active{background:var(--orange);border-color:var(--orange);color:#fff}
+.pill .icn-sm{opacity:.9}
+
+/* ---------- PANEL / FEATURED ---------- */
+.panel{background:var(--panel);border:1px solid var(--line2);border-radius:var(--r-card);
+  padding:22px 22px 26px}
+.panel-head{display:flex;align-items:center;gap:14px;margin-bottom:4px}
+.panel-head h2{margin:0;font-size:22px;font-weight:600}
+.panel-head .sub{color:var(--mut);font-size:14px;margin:2px 0 0}
+.hr{border:0;border-top:1px solid var(--line);margin:16px 0 20px}
+
+.rooms{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.room{border-radius:var(--r-card);overflow:hidden;background:var(--card2);border:1px solid var(--line2);
+  cursor:pointer;transition:.2s}
+.room:hover{transform:translateY(-3px);border-color:#4a4a4a}
+.room .thumb{aspect-ratio:1/1;background-size:cover;background-position:center;position:relative}
+.room .thumb .ov{position:absolute;inset:0;background:linear-gradient(to top,#000000d9,#0000 55%);z-index:1}
+.room .meta{position:absolute;left:12px;right:12px;bottom:10px;z-index:2}
+.room .rn{font-family:'Jost',sans-serif;font-weight:600;font-size:16px;color:#fff;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room .stats{display:flex;gap:14px;margin-top:3px;color:#dcdcdc;font-size:12.5px;align-items:center}
+.room .stats span{display:inline-flex;align-items:center;gap:4px}
+.room .thumb::after{content:"R";position:absolute;inset:0;display:grid;place-items:center;
+  font-family:'Jost',sans-serif;font-weight:700;font-size:54px;color:#ffffff08;z-index:0}
+.g1,.g2,.g3,.g4,.g5,.g6,.g7,.g8{background:radial-gradient(130% 130% at 25% 0%,#2a2a2a,#1f1f1f)}
+
+/* status */
+.statusbar{display:flex;align-items:center;gap:10px;margin:26px 0 0;padding:14px 18px;
+  background:var(--card);border:1px solid var(--line2);border-radius:var(--r-card);font-size:14px;color:var(--txt2)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #68b63130}
+.dot.off{background:#c23b3b;box-shadow:0 0 0 4px #c23b3b30}
+
+/* ---------- FOOTER ---------- */
+footer{border-top:1px solid var(--line2);margin-top:50px;padding:34px 0 46px;background:var(--nav)}
+.foot{display:flex;flex-wrap:wrap;gap:26px;justify-content:space-between;align-items:flex-start}
+.foot .logo{font-size:22px}
+.foot-links{display:flex;gap:40px;flex-wrap:wrap}
+.foot-col h4{font-family:'Jost',sans-serif;font-size:13px;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--mut);margin:0 0 12px}
+.foot-col a{display:block;color:var(--txt2);font-size:14px;padding:4px 0;transition:.15s}
+.foot-col a:hover{color:var(--orange)}
+.disc{max-width:var(--maxw);margin:28px auto 0;padding:18px 20px 0;border-top:1px solid var(--line2);
+  color:var(--mut2);font-size:12px;line-height:1.6}
+
+/* ---------- RESPONSIVE ---------- */
+@media(max-width:900px){
+  .rooms{grid-template-columns:repeat(2,1fr)}
+  .showcase{grid-template-columns:1fr;gap:14px}
+  .show-card{aspect-ratio:16/9}
+  .nav-links{display:none}
+}
+@media(max-width:560px){
+  .rooms{grid-template-columns:1fr 1fr}
+  .btn-dl-text{display:none}
+  .nav-right .btn-text{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ================= NAV ================= -->
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#">Rec<b>X</b></a>
+    <nav class="nav-links">
+      <a class="nav-link" href="#">
+        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zM7.17 14.75l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.86-7.01L21.42 4H5.21l-.94-2H1v2h2l3.6 7.59-1.35 2.45C4.52 15.37 5.48 17 7 17h12v-2H7.42c-.14 0-.25-.11-.25-.25z"/></svg>
+        Shop</a>
+      <a class="nav-link" href="#">
+        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zm0 7.5L4.21 6 12 2.5 19.79 6 12 9.5zM2 17l10 5 10-5v-7l-10 5L2 10v7z"/></svg>
+        Creator Hub</a>
+    </nav>
+    <div class="nav-spacer"></div>
+    <div class="nav-right">
+      <button class="icon-btn" title="Search">
+        <svg class="icn" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+      </button>
+      <button class="btn btn-text">Login</button>
+      <a class="btn btn-orange" href="#download">
+        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+        <span class="btn-dl-text">Download</span></a>
+      <button class="icon-btn" title="Settings">
+        <svg class="icn" viewBox="0 0 24 24"><path d="M19.14 12.94a7.49 7.49 0 0 0 .05-.94 7.49 7.49 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7 7 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.26 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.49 7.49 0 0 0 0 1.88L2.38 14.5a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96a7 7 0 0 0 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ================= MAIN ================= -->
+<main>
+  <div class="wrap">
+
+    <!-- HERO SHOWCASE -->
+    <section class="showcase">
+      <a class="show-card c1" href="#">
+        <div class="bg"></div><div class="shade"></div>
+        <span class="tag">Creator Hub</span>
+        <div class="show-cta">
+          <div class="t">Build Your<br>Own Rooms</div>
+          <div class="arrow"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5v10z"/></svg></div>
+        </div>
+      </a>
+      <a class="show-card c2" href="#download">
+        <div class="bg"></div><div class="shade"></div>
+        <span class="tag">Free</span>
+        <div class="show-cta">
+          <div class="t">Download<br>For Free</div>
+          <div class="arrow"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5v10z"/></svg></div>
+        </div>
+      </a>
+      <a class="show-card c3" href="#">
+        <div class="bg"></div><div class="shade"></div>
+        <span class="tag">Community</span>
+        <div class="show-cta">
+          <div class="t">Join the<br>RecX Discord</div>
+          <div class="arrow"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5v10z"/></svg></div>
+        </div>
+      </a>
+    </section>
+
+    <!-- PILLS -->
+    <section class="pills">
+      <button class="pill active">
+        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M4 4h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg> News</button>
+      <button class="pill">
+        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 15H5V9h14v10z"/></svg> Events</button>
+      <button class="pill">
+        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg> Rooms</button>
+    </section>
+
+    <!-- FEATURED ROOMS -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Featured Rooms</h2>
+          <p class="sub">Take a look at what's happening right now in RecX</p>
+        </div>
+      </div>
+      <hr class="hr">
+      <div class="rooms" id="rooms"></div>
+    </section>
+
+    <!-- SERVER STATUS -->
+    <div class="statusbar">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText"><b>RecX servers online</b> — come hang out</span>
+    </div>
+
+  </div>
+</main>
+
+<!-- ================= FOOTER ================= -->
+<footer>
+  <div class="wrap foot">
+    <div>
+      <a class="logo" href="#">Rec<b>X</b></a>
+      <p style="color:var(--mut);font-size:13.5px;max-width:260px;margin:12px 0 0">
+        A private, community-run revival of the classic build. Made by players, for players.</p>
+    </div>
+    <div class="foot-links">
+      <div class="foot-col">
+        <h4>Play</h4>
+        <a href="#download">Download</a>
+        <a href="#">Rooms</a>
+        <a href="#">Shop</a>
+        <a href="#">Creator Hub</a>
+      </div>
+      <div class="foot-col">
+        <h4>Community</h4>
+        <a href="#">Discord</a>
+        <a href="#">News</a>
+        <a href="#">Events</a>
+      </div>
+      <div class="foot-col">
+        <h4>About</h4>
+        <a href="#">Status</a>
+        <a href="#">Support</a>
+      </div>
+    </div>
+  </div>
+  <div class="disc">
+    RecX is a fan-made, non-commercial project and is not affiliated with, endorsed by, or associated with
+    Rec Room Inc. &ldquo;Rec Room&rdquo; and related marks are trademarks of their respective owners.
+    &copy; 2026 RecX.
+  </div>
+</footer>
+
+<script>
+// Sample featured rooms — swap names/images for your real rooms later
+const ROOMS=[
+  {n:"^RecCenter",c:"g1",cheers:"1.2k",vis:"340"},
+  {n:"^Paintball",c:"g2",cheers:"980",vis:"210"},
+  {n:"^Dodgeball",c:"g3",cheers:"760",vis:"150"},
+  {n:"^LaserTag",c:"g4",cheers:"640",vis:"120"},
+  {n:"^Isle of Lush",c:"g5",cheers:"540",vis:"98"},
+  {n:"^Quest",c:"g6",cheers:"500",vis:"88"},
+  {n:"^Golf",c:"g7",cheers:"410",vis:"74"},
+  {n:"^Soccer",c:"g8",cheers:"360",vis:"61"},
+];
+const cheer='<svg viewBox="0 0 24 24" width="13" height="13" fill="#ff6727"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+const eye='<svg viewBox="0 0 24 24" width="13" height="13" fill="#cfcfcf"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7A2.5 2.5 0 1 0 12 14a2.5 2.5 0 0 0 0-5z"/></svg>';
+document.getElementById('rooms').innerHTML=ROOMS.map(r=>`
+  <a class="room" href="#">
+    <div class="thumb ${r.c}">
+      <div class="ov"></div>
+      <div class="meta">
+        <div class="rn">${r.n}</div>
+        <div class="stats"><span>${cheer}${r.cheers}</span><span>${eye}${r.vis}</span></div>
+      </div>
+    </div>
+  </a>`).join('');
+
+// Live server status — point at your server's /status or /serverstatus endpoint
+// Example:
+// fetch('https://YOUR-SERVER/serverstatus').then(r=>r.ok?up():down()).catch(down);
+function down(){document.getElementById('statusDot').classList.add('off');
+  document.getElementById('statusText').innerHTML='<b>RecX servers offline</b> — back soon';}
+</script>
+</body>
+</html>
