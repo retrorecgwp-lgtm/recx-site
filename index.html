@@ -576,7 +576,9 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
 
     <div class="adm-sec">
       <h3>Rooms</h3>
-      <p class="d">Take down, restore, or delete any player room.</p>
+      <p class="d">Take down, restore, or delete any player room. Sorted A–Z.</p>
+      <input id="admRoomSearch" placeholder="Search rooms by name, owner, or #id" oninput="renderAdminRooms()"
+        style="width:100%;max-width:420px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:9px 11px;margin:0 0 6px">
       <div id="admRooms"></div>
     </div>
 
@@ -592,8 +594,23 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
 
     <div class="adm-sec">
       <h3>Bans</h3>
-      <p class="d">Ban / unban players and view room bans.</p>
-      <span class="adm-soon">Coming next update</span>
+      <p class="d">Ban or unban a player. Leave Room blank to ban from the whole game.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px">
+        <div class="fld" style="display:flex;flex-direction:column;gap:4px"><label style="font-size:12px;color:var(--mut);font-weight:700">Player (name or ID)</label>
+          <input id="banWho" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px"></div>
+        <div class="fld" style="display:flex;flex-direction:column;gap:4px"><label style="font-size:12px;color:var(--mut);font-weight:700">Room (optional)</label>
+          <input id="banRoom" placeholder="whole game" style="width:120px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px"></div>
+        <div class="fld" style="display:flex;flex-direction:column;gap:4px"><label style="font-size:12px;color:var(--mut);font-weight:700">Duration</label>
+          <select id="banHours" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px">
+            <option value="1">1 hour</option><option value="24" selected>1 day</option><option value="72">3 days</option>
+            <option value="168">1 week</option><option value="720">30 days</option><option value="0">Forever</option></select></div>
+        <div class="fld" style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:160px"><label style="font-size:12px;color:var(--mut);font-weight:700">Reason</label>
+          <input id="banReason" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px"></div>
+      </div>
+      <button class="btn btn-orange" onclick="admBan()">Ban</button>
+      <button class="btn-sm" onclick="admUnban()" style="margin-left:8px">Unban</button>
+      <div class="adm-msg" id="admBanMsg"></div>
+      <div id="admBanList" style="margin-top:12px"></div>
     </div>
 
     <div class="adm-sec">
@@ -1034,24 +1051,76 @@ function logout(){ try{ localStorage.removeItem('recx_token'); localStorage.remo
 function openSelf(){ closeMenus(); var a=authAcct(); if(a) openPlayer(a.id); }
 
 // ---- dev admin ----
-function openAdmin(){ closeMenus(); var a=authAcct(); if(!a||!a.isDev) return; showOnly('adminView'); loadAdminRooms(); }
+function openAdmin(){ closeMenus(); var a=authAcct(); if(!a||!a.isDev) return; showOnly('adminView'); loadAdminRooms(); loadBans(); }
+async function loadBans(){
+  var t=authToken(), el=document.getElementById('admBanList');
+  try{
+    var r=await fetch(API+'/site/admin/bans?access_token='+encodeURIComponent(t),{cache:'no-store'});
+    if(!r.ok){ el.innerHTML=''; return; }
+    var b=await r.json();
+    if(!b.length){ el.innerHTML='<div class="d">No active bans.</div>'; return; }
+    el.innerHTML=b.map(function(x){
+      var scope=x.kind==='room'?('room #'+x.room):'whole game';
+      var dur=x.until===0?'forever':(x.minutes+' min left');
+      return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.account+' · '+scope+' · '+dur+(x.reason?' · '+esc(x.reason):'')+'</span></span>'+
+        '<button class="btn-sm go" onclick="admUnbanQuick('+x.account+','+(x.kind==='room'?x.room:0)+')">Unban</button></div>';
+    }).join('');
+  }catch(e){ el.innerHTML=''; }
+}
+async function admBan(){
+  var t=authToken(), m=document.getElementById('admBanMsg');
+  var who=document.getElementById('banWho').value.trim();
+  if(!who){ m.className='adm-msg err'; m.textContent='Enter a player.'; return; }
+  var body='who='+encodeURIComponent(who)+'&hours='+encodeURIComponent(document.getElementById('banHours').value)+
+    '&reason='+encodeURIComponent(document.getElementById('banReason').value)+'&room='+encodeURIComponent(document.getElementById('banRoom').value.trim());
+  m.className='adm-msg'; m.textContent='…';
+  try{ var r=await fetch(API+'/site/admin/ban?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||''; loadBans();
+  }catch(e){ m.className='adm-msg err'; m.textContent='Failed.'; }
+}
+async function admUnban(){
+  var t=authToken(), m=document.getElementById('admBanMsg');
+  var who=document.getElementById('banWho').value.trim();
+  if(!who){ m.className='adm-msg err'; m.textContent='Enter a player.'; return; }
+  var body='who='+encodeURIComponent(who)+'&room='+encodeURIComponent(document.getElementById('banRoom').value.trim());
+  try{ var r=await fetch(API+'/site/admin/unban?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||''; loadBans();
+  }catch(e){ m.className='adm-msg err'; m.textContent='Failed.'; }
+}
+async function admUnbanQuick(acct,room){
+  var t=authToken();
+  try{ await fetch(API+'/site/admin/unban?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'who='+acct+'&room='+(room||'')}); }catch(e){}
+  loadBans();
+}
+var admRoomsData=[];
 async function loadAdminRooms(){
-  var t=authToken(); var el=document.getElementById('admRooms'), sel=document.getElementById('admThumbRoom');
+  var t=authToken(), el=document.getElementById('admRooms'), sel=document.getElementById('admThumbRoom');
   try{
     var r=await fetch(API+'/site/admin/rooms?access_token='+encodeURIComponent(t),{cache:'no-store'});
     if(!r.ok){ el.innerHTML='<div class="adm-msg err">Not authorized.</div>'; return; }
-    var rooms=await r.json();
-    if(!rooms.length){ el.innerHTML='<div class="d">No player rooms.</div>'; }
-    else el.innerHTML=rooms.map(function(x){
-      var st=x.down?'<span class="st down">TAKEN DOWN</span>':(x.isPublic?'<span class="st pub">public</span>':'<span class="st">private</span>');
-      var act=x.down
-        ? '<button class="btn-sm go" onclick="admRoom(\'restore\','+x.id+')">Restore</button>'
-        : '<button class="btn-sm" onclick="admRoom(\'takedown\','+x.id+')">Take down</button>';
-      return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.id+' · owner '+x.owner+'</span></span>'+st+act+
-             '<button class="btn-sm danger" onclick="admRoom(\'delete\','+x.id+')">Delete</button></div>';
-    }).join('');
-    sel.innerHTML=rooms.map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+' (#'+x.id+')</option>'; }).join('');
+    admRoomsData=await r.json();
+    admRoomsData.sort(function(a,b){ return (a.name||'').toLowerCase().localeCompare((b.name||'').toLowerCase()); });
+    sel.innerHTML=admRoomsData.map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+' (#'+x.id+')</option>'; }).join('');
+    renderAdminRooms();
   }catch(e){ el.innerHTML='<div class="adm-msg err">Failed to load.</div>'; }
+}
+function renderAdminRooms(){
+  var el=document.getElementById('admRooms');
+  var q=(document.getElementById('admRoomSearch').value||'').trim().toLowerCase();
+  var list=admRoomsData.filter(function(x){
+    if(!q) return true;
+    return (x.name||'').toLowerCase().includes(q) || String(x.owner)===q || String(x.id)===q.replace('#','');
+  });
+  if(!list.length){ el.innerHTML='<div class="d">No rooms'+(q?' match.':'.')+'</div>'; return; }
+  el.innerHTML=list.map(function(x){
+    var st=x.down?'<span class="st down">TAKEN DOWN</span>':(x.isPublic?'<span class="st pub">public</span>':'<span class="st">private</span>');
+    var act=x.down
+      ? '<button class="btn-sm go" onclick="admRoom(\'restore\','+x.id+')">Restore</button>'
+      : '<button class="btn-sm" onclick="admRoom(\'takedown\','+x.id+')">Take down</button>';
+    return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.id+' · owner '+x.owner+'</span></span>'+st+act+
+           '<button class="btn-sm danger" onclick="admRoom(\'delete\','+x.id+')">Delete</button></div>';
+  }).join('');
 }
 async function admRoom(action,id){
   if(action==='delete' && !confirm('Delete room '+id+' for good?')) return;
