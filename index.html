@@ -224,6 +224,20 @@ html[data-theme="light"] .menu a:hover{background:#00000008}
 .cookie p{margin:0;font-size:13.5px;color:var(--txt2);flex:1}
 .cookie .btn{padding:9px 20px;white-space:nowrap}
 
+/* ---------- LOGGED-IN NAV ---------- */
+.nav-user{display:flex;align-items:center;gap:6px}
+.pfp-btn{background:transparent;border:0;cursor:pointer;padding:0;position:relative;display:block}
+.nav-pfp{display:block;width:38px;height:38px;border-radius:50%;background:var(--ph1) center/cover;border:2px solid var(--line)}
+.nav-pfp.dev{border-color:var(--orange)}
+.pfp-dev{position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);background:var(--orange);color:#fff;
+  font-size:8px;font-weight:800;padding:1px 5px;border-radius:var(--r-pill);letter-spacing:.3px}
+.bell-count{position:absolute;top:1px;right:1px;background:#e5533c;color:#fff;font-size:10px;font-weight:800;
+  min-width:16px;height:16px;border-radius:9px;display:flex;align-items:center;justify-content:center;padding:0 3px}
+.notif-item{padding:10px 12px;border-radius:7px;font-size:13.5px;color:var(--txt2)}
+.notif-item:hover{background:#ffffff0f}
+html[data-theme="light"] .notif-item:hover{background:#00000008}
+.notif-empty{padding:16px 12px;color:var(--mut);font-size:13.5px;text-align:center}
+
 /* ---------- SEARCH OVERLAY ---------- */
 .search-ov{position:fixed;inset:0;z-index:80;background:#000000a6;display:flex;align-items:flex-start;justify-content:center;padding:70px 16px}
 .search-box{width:100%;max-width:640px;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008}
@@ -315,7 +329,26 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
       <button class="icon-btn" title="Search" onclick="openSearch()">
         <svg class="icn" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
       </button>
-      <button class="btn btn-text" onclick="openLogin()">Login</button>
+      <button class="btn btn-text" id="navLogin" onclick="openLogin()">Login</button>
+      <div class="nav-user hidden" id="navUser">
+        <div class="menu-wrap">
+          <button class="icon-btn" title="Notifications" style="position:relative" onclick="toggleNotifs(event)">
+            <svg class="icn" viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5a6 6 0 0 0-5-5.91V4a1 1 0 0 0-2 0v1.09A6 6 0 0 0 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+            <span class="bell-count hidden" id="bellCount">0</span>
+          </button>
+          <div class="menu hidden" id="notifMenu" style="min-width:290px"></div>
+        </div>
+        <div class="menu-wrap">
+          <button class="pfp-btn" onclick="toggleUserMenu(event)">
+            <span class="nav-pfp" id="navPfp"></span>
+            <span class="pfp-dev hidden" id="navPfpDev">DEV</span>
+          </button>
+          <div class="menu hidden" id="userMenu">
+            <a onclick="openSelf()"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z"/></svg> My Profile</a>
+            <a onclick="logout()"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M17 7l-1.4 1.4L18.2 11H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z"/></svg> Log out</a>
+          </div>
+        </div>
+      </div>
       <a class="btn btn-orange" href="#download">
         <svg class="icn-sm" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
         <span class="btn-dl-text">Download</span></a>
@@ -383,7 +416,7 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     <!-- SERVER STATUS -->
     <div class="statusbar">
       <span class="dot" id="statusDot"></span>
-      <span id="statusText"><b>RecX servers online</b> — come hang out</span>
+      <span id="statusText"><b>RecX servers online</b> Server updates will be in the discord!</span>
     </div>
 
   </div>
@@ -874,7 +907,7 @@ function val(id){ var e=document.getElementById(id); return e?e.value:''; }
 // ---- gear menu ----
 function toggleGear(e){ e.stopPropagation(); document.getElementById('gearMenu').classList.toggle('hidden'); }
 function closeGear(){ document.getElementById('gearMenu').classList.add('hidden'); }
-document.addEventListener('click', ()=>closeGear());
+document.addEventListener('click', ()=>{ closeGear(); closeMenus(); });
 
 // ---- theme ----
 function applyTheme(t){
@@ -888,10 +921,55 @@ function toggleTheme(){ applyTheme(document.documentElement.getAttribute('data-t
 function acceptCookies(){ try{ localStorage.setItem('recx_cookies','1'); }catch(e){} var c=document.getElementById('cookie'); if(c) c.style.display='none'; }
 
 // ---- login (Pass 3 wires this to your in-game accounts) ----
-function doLogin(){
+// ---- auth ----
+function authAcct(){ try{ return JSON.parse(localStorage.getItem('recx_acct')||'null'); }catch(e){ return null; } }
+function authToken(){ try{ return localStorage.getItem('recx_token')||''; }catch(e){ return ''; } }
+function applyAuth(){
+  var a=authAcct();
+  var login=document.getElementById('navLogin'), user=document.getElementById('navUser');
+  if(a){
+    login.classList.add('hidden'); user.classList.remove('hidden');
+    var pfp=document.getElementById('navPfp');
+    pfp.style.backgroundImage=a.image?`url('${a.image}')`:'';
+    pfp.classList.toggle('dev',!!a.isDev);
+    document.getElementById('navPfpDev').classList.toggle('hidden',!a.isDev);
+    loadNotifs();
+  } else { login.classList.remove('hidden'); user.classList.add('hidden'); }
+}
+async function doLogin(){
   var m=document.getElementById('loginMsg');
-  m.style.display='block';
-  m.textContent='Web login is being set up — hang tight, it’s coming in the next update.';
+  var u=document.getElementById('loginUser').value.trim(), p=document.getElementById('loginPass').value;
+  if(!u||!p){ m.style.display='block'; m.textContent='Enter your username and password.'; return; }
+  m.style.display='block'; m.textContent='Logging in…';
+  try{
+    var r=await fetch(API+'/site/login',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'user='+encodeURIComponent(u)+'&pass='+encodeURIComponent(p)});
+    var d=await r.json();
+    if(d.success){
+      try{ localStorage.setItem('recx_token',d.token); localStorage.setItem('recx_acct',JSON.stringify(d.account)); }catch(e){}
+      m.style.display='none';
+      document.getElementById('loginUser').value=''; document.getElementById('loginPass').value='';
+      applyAuth(); goHome();
+    } else { m.textContent=d.error||'Login failed.'; }
+  }catch(e){ m.textContent='Login failed — try again.'; }
+}
+function logout(){ try{ localStorage.removeItem('recx_token'); localStorage.removeItem('recx_acct'); }catch(e){} closeMenus(); applyAuth(); goHome(); }
+function openSelf(){ closeMenus(); var a=authAcct(); if(a) openPlayer(a.id); }
+function toggleUserMenu(e){ e.stopPropagation(); var um=document.getElementById('userMenu'); um.classList.toggle('hidden'); document.getElementById('notifMenu').classList.add('hidden'); }
+function toggleNotifs(e){ e.stopPropagation(); var nm=document.getElementById('notifMenu'); nm.classList.toggle('hidden'); document.getElementById('userMenu').classList.add('hidden'); loadNotifs(); }
+function closeMenus(){ ['userMenu','notifMenu'].forEach(function(x){ var e=document.getElementById(x); if(e) e.classList.add('hidden'); }); }
+async function loadNotifs(){
+  var t=authToken(); if(!t) return;
+  try{
+    var r=await fetch(API+'/site/notifications?access_token='+encodeURIComponent(t),{cache:'no-store'});
+    var d=await r.json();
+    var c=document.getElementById('bellCount');
+    if(d.count>0){ c.textContent=d.count>9?'9+':d.count; c.classList.remove('hidden'); } else c.classList.add('hidden');
+    var menu=document.getElementById('notifMenu');
+    menu.innerHTML=(d.items&&d.items.length)
+      ? d.items.map(function(n){ var click=n.fromId?(' onclick="closeMenus();openPlayer('+n.fromId+')"'):''; return '<a class="notif-item"'+click+'>'+esc(n.text)+'</a>'; }).join('')
+      : '<div class="notif-empty">No new notifications</div>';
+  }catch(e){}
 }
 
 // ============ UTIL ============
@@ -905,6 +983,7 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
   // cookie banner
   var ok=false; try{ ok=localStorage.getItem('recx_cookies')==='1'; }catch(e){}
   if(!ok){ var c=document.getElementById('cookie'); if(c) c.style.display='flex'; }
+  applyAuth();
   renderPills();
   const live = await loadCatalog();     // live if available, else sample
   renderRooms();
