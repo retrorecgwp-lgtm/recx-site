@@ -238,6 +238,27 @@ html[data-theme="light"] .menu a:hover{background:#00000008}
 html[data-theme="light"] .notif-item:hover{background:#00000008}
 .notif-empty{padding:16px 12px;color:var(--mut);font-size:13.5px;text-align:center}
 
+/* ---------- ADMIN ---------- */
+.adm-sec{background:var(--panel);border:1px solid var(--line2);border-radius:var(--r-card);padding:20px 22px;margin-bottom:18px}
+.adm-sec h3{margin:0 0 4px;font-size:18px;display:flex;align-items:center;gap:8px}
+.adm-sec .d{color:var(--mut);font-size:13.5px;margin:0 0 14px}
+.adm-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line2)}
+.adm-row .rn{font-weight:700;font-size:14.5px;flex:1;min-width:140px}
+.adm-row .st{font-size:12.5px;color:var(--mut)}
+.adm-row .st.pub{color:var(--green)}
+.adm-row .st.down{color:#e5533c}
+.btn-sm{padding:7px 12px;font-size:13px;border-radius:var(--r-btn);border:1px solid var(--line);
+  background:var(--card);color:var(--txt2);font-weight:600;cursor:pointer}
+.btn-sm:hover{background:#ffffff14;color:#fff}
+html[data-theme="light"] .btn-sm:hover{background:#00000008;color:#000}
+.btn-sm.danger{color:#ff9a86;border-color:#5a2b24}
+.btn-sm.go{color:#9be6a4;border-color:#2b5a30}
+.adm-msg{font-size:13.5px;margin-top:10px}
+.adm-msg.ok{color:var(--green)}.adm-msg.err{color:#e5533c}
+.adm-soon{display:inline-block;background:var(--card);border:1px solid var(--line);color:var(--mut);
+  font-weight:700;font-size:12.5px;padding:6px 14px;border-radius:var(--r-pill)}
+.adm-file{margin:4px 0}
+
 /* ---------- SEARCH OVERLAY ---------- */
 .search-ov{position:fixed;inset:0;z-index:80;background:#000000a6;display:flex;align-items:flex-start;justify-content:center;padding:70px 16px}
 .search-box{width:100%;max-width:640px;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008}
@@ -345,6 +366,7 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
           </button>
           <div class="menu hidden" id="userMenu">
             <a onclick="openSelf()"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z"/></svg> My Profile</a>
+            <a onclick="openAdmin()" id="adminMenuItem" class="hidden"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5l-9-4zm0 10h7c-.5 4.1-3.3 7.8-7 8.9V12H5V6.3l7-3.1V11z"/></svg> Admin</a>
             <a onclick="logout()"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M17 7l-1.4 1.4L18.2 11H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4z"/></svg> Log out</a>
           </div>
         </div>
@@ -416,7 +438,7 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     <!-- SERVER STATUS -->
     <div class="statusbar">
       <span class="dot" id="statusDot"></span>
-      <span id="statusText"><b>RecX servers online</b> Server updates will be in the discord!</span>
+      <span id="statusText"><b>RecX servers online</b> — come hang out</span>
     </div>
 
   </div>
@@ -525,6 +547,60 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
       <div class="pl-tab" id="plt-events" onclick="plTab('events')">Events</div>
     </div>
     <div id="plBody" style="margin-top:20px"></div>
+  </div>
+</main>
+
+<!-- ================= ADMIN VIEW (dev only) ================= -->
+<main id="adminView" class="hidden">
+  <div class="wrap">
+    <span class="back" onclick="goHome()">
+      <svg class="icn-sm" viewBox="0 0 24 24"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg> Back</span>
+    <h1 style="font-family:'Jost',sans-serif;margin:6px 0 20px">Dev Admin</h1>
+
+    <div class="adm-sec">
+      <h3>Import a room</h3>
+      <p class="d">Upload a .room file — it becomes a private room you own.</p>
+      <input class="adm-file" type="file" id="admImportFile" accept=".room">
+      <button class="btn btn-orange" onclick="admImport()">Import</button>
+      <div class="adm-msg" id="admImportMsg"></div>
+    </div>
+
+    <div class="adm-sec">
+      <h3>Set a room thumbnail</h3>
+      <p class="d">Pick a room, upload a JPG/PNG.</p>
+      <select id="admThumbRoom" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px;margin-right:8px"></select>
+      <input class="adm-file" type="file" id="admThumbFile" accept="image/jpeg,image/png">
+      <button class="btn btn-orange" onclick="admThumb()">Set thumbnail</button>
+      <div class="adm-msg" id="admThumbMsg"></div>
+    </div>
+
+    <div class="adm-sec">
+      <h3>Rooms</h3>
+      <p class="d">Take down, restore, or delete any player room.</p>
+      <div id="admRooms"></div>
+    </div>
+
+    <div class="adm-sec">
+      <h3>Send an announcement</h3>
+      <p class="d">Sends to every player's in-game Notifications — live for anyone online.</p>
+      <input id="admAnnTitle" placeholder="Title (optional)" style="width:100%;max-width:420px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:9px 11px;margin:0 0 8px">
+      <textarea id="admAnnMsg" placeholder="Your announcement…" rows="3" style="width:100%;max-width:560px;display:block;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:9px 11px;margin:0 0 10px;font-family:inherit;font-size:14px"></textarea>
+      <button class="btn btn-orange" onclick="admAnnounce()">Send to everyone</button>
+      <button class="btn-sm" onclick="admAnnounceClear()" style="margin-left:8px">Clear all</button>
+      <div class="adm-msg" id="admAnnOut"></div>
+    </div>
+
+    <div class="adm-sec">
+      <h3>Bans</h3>
+      <p class="d">Ban / unban players and view room bans.</p>
+      <span class="adm-soon">Coming next update</span>
+    </div>
+
+    <div class="adm-sec">
+      <h3>Gives</h3>
+      <p class="d">Grant items or tokens to a player.</p>
+      <span class="adm-soon">Coming next update</span>
+    </div>
   </div>
 </main>
 
@@ -773,7 +849,7 @@ function setTab(t){
   document.getElementById('eventsPane').classList.toggle('hidden',t!=='events');
 }
 function showOnly(id){
-  ['homeView','roomView','shopView','loginView','playerView'].forEach(v=>
+  ['homeView','roomView','shopView','loginView','playerView','adminView'].forEach(v=>
     document.getElementById(v).classList.toggle('hidden', v!==id));
   window.scrollTo(0,0);
 }
@@ -933,6 +1009,7 @@ function applyAuth(){
     pfp.style.backgroundImage=a.image?`url('${a.image}')`:'';
     pfp.classList.toggle('dev',!!a.isDev);
     document.getElementById('navPfpDev').classList.toggle('hidden',!a.isDev);
+    document.getElementById('adminMenuItem').classList.toggle('hidden',!a.isDev);
     loadNotifs();
   } else { login.classList.remove('hidden'); user.classList.add('hidden'); }
 }
@@ -955,6 +1032,69 @@ async function doLogin(){
 }
 function logout(){ try{ localStorage.removeItem('recx_token'); localStorage.removeItem('recx_acct'); }catch(e){} closeMenus(); applyAuth(); goHome(); }
 function openSelf(){ closeMenus(); var a=authAcct(); if(a) openPlayer(a.id); }
+
+// ---- dev admin ----
+function openAdmin(){ closeMenus(); var a=authAcct(); if(!a||!a.isDev) return; showOnly('adminView'); loadAdminRooms(); }
+async function loadAdminRooms(){
+  var t=authToken(); var el=document.getElementById('admRooms'), sel=document.getElementById('admThumbRoom');
+  try{
+    var r=await fetch(API+'/site/admin/rooms?access_token='+encodeURIComponent(t),{cache:'no-store'});
+    if(!r.ok){ el.innerHTML='<div class="adm-msg err">Not authorized.</div>'; return; }
+    var rooms=await r.json();
+    if(!rooms.length){ el.innerHTML='<div class="d">No player rooms.</div>'; }
+    else el.innerHTML=rooms.map(function(x){
+      var st=x.down?'<span class="st down">TAKEN DOWN</span>':(x.isPublic?'<span class="st pub">public</span>':'<span class="st">private</span>');
+      var act=x.down
+        ? '<button class="btn-sm go" onclick="admRoom(\'restore\','+x.id+')">Restore</button>'
+        : '<button class="btn-sm" onclick="admRoom(\'takedown\','+x.id+')">Take down</button>';
+      return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.id+' · owner '+x.owner+'</span></span>'+st+act+
+             '<button class="btn-sm danger" onclick="admRoom(\'delete\','+x.id+')">Delete</button></div>';
+    }).join('');
+    sel.innerHTML=rooms.map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+' (#'+x.id+')</option>'; }).join('');
+  }catch(e){ el.innerHTML='<div class="adm-msg err">Failed to load.</div>'; }
+}
+async function admRoom(action,id){
+  if(action==='delete' && !confirm('Delete room '+id+' for good?')) return;
+  var t=authToken();
+  try{ await fetch(API+'/site/admin/room/'+action+'/'+id+'?access_token='+encodeURIComponent(t),{method:'POST'}); }catch(e){}
+  loadAdminRooms();
+}
+async function admImport(){
+  var t=authToken(), f=document.getElementById('admImportFile').files[0], m=document.getElementById('admImportMsg');
+  if(!f){ m.className='adm-msg err'; m.textContent='Pick a .room file.'; return; }
+  m.className='adm-msg'; m.textContent='Uploading…';
+  try{ var fd=new FormData(); fd.append('file',f);
+    var r=await fetch(API+'/site/admin/import?access_token='+encodeURIComponent(t),{method:'POST',body:fd});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||(d.success?'Done.':'Failed.');
+    if(d.success) loadAdminRooms();
+  }catch(e){ m.className='adm-msg err'; m.textContent='Upload failed.'; }
+}
+async function admAnnounce(){
+  var t=authToken(), title=document.getElementById('admAnnTitle').value, msg=document.getElementById('admAnnMsg').value.trim(), m=document.getElementById('admAnnOut');
+  if(!msg){ m.className='adm-msg err'; m.textContent='Type a message.'; return; }
+  m.className='adm-msg'; m.textContent='Sending…';
+  try{
+    var r=await fetch(API+'/site/admin/announce?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:'title='+encodeURIComponent(title)+'&message='+encodeURIComponent(msg)});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||(d.success?'Sent.':'Failed.');
+    if(d.success) document.getElementById('admAnnMsg').value='';
+  }catch(e){ m.className='adm-msg err'; m.textContent='Failed to send.'; }
+}
+async function admAnnounceClear(){
+  if(!confirm('Clear all announcements?')) return;
+  var t=authToken(), m=document.getElementById('admAnnOut');
+  try{ var r=await fetch(API+'/site/admin/announce/clear?access_token='+encodeURIComponent(t),{method:'POST'}); var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||''; }catch(e){}
+}
+async function admThumb(){
+  var t=authToken(), rid=document.getElementById('admThumbRoom').value, f=document.getElementById('admThumbFile').files[0], m=document.getElementById('admThumbMsg');
+  if(!rid){ m.className='adm-msg err'; m.textContent='Pick a room.'; return; }
+  if(!f){ m.className='adm-msg err'; m.textContent='Pick an image.'; return; }
+  m.className='adm-msg'; m.textContent='Uploading…';
+  try{ var fd=new FormData(); fd.append('roomId',rid); fd.append('file',f);
+    var r=await fetch(API+'/site/admin/thumbnail?access_token='+encodeURIComponent(t),{method:'POST',body:fd});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||(d.success?'Done.':'Failed.');
+  }catch(e){ m.className='adm-msg err'; m.textContent='Upload failed.'; }
+}
 function toggleUserMenu(e){ e.stopPropagation(); var um=document.getElementById('userMenu'); um.classList.toggle('hidden'); document.getElementById('notifMenu').classList.add('hidden'); }
 function toggleNotifs(e){ e.stopPropagation(); var nm=document.getElementById('notifMenu'); nm.classList.toggle('hidden'); document.getElementById('userMenu').classList.add('hidden'); loadNotifs(); }
 function closeMenus(){ ['userMenu','notifMenu'].forEach(function(x){ var e=document.getElementById(x); if(e) e.classList.add('hidden'); }); }
