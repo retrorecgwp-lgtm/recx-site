@@ -438,7 +438,7 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     <!-- SERVER STATUS -->
     <div class="statusbar">
       <span class="dot" id="statusDot"></span>
-      <span id="statusText"><b>RecX servers online</b> — come hang out</span>
+      <span id="statusText"><b>RecX servers online</b>Updates on Our discord!</span>
     </div>
 
   </div>
@@ -614,9 +614,23 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     </div>
 
     <div class="adm-sec">
-      <h3>Gives</h3>
-      <p class="d">Grant items or tokens to a player.</p>
-      <span class="adm-soon">Coming next update</span>
+      <h3>Give items</h3>
+      <p class="d">Search items, tick what you want, and send them to a player as reward boxes.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <input id="giveWho" placeholder="Player (name or ID)" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px">
+        <input id="giveMsg" placeholder="Message on the box (optional)" maxlength="200" style="flex:1;min-width:180px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px">
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <input id="giveSearch" placeholder="Search items (wizard, gold, shirt…)" onkeydown="if(event.key==='Enter')admGiveSearch()" style="flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px">
+        <button class="btn-sm" onclick="admGiveSearch()">Search</button>
+      </div>
+      <div id="giveResults" style="max-height:300px;overflow:auto;border:1px solid var(--line2);border-radius:8px"></div>
+      <div style="margin-top:10px">
+        <button class="btn btn-orange" onclick="admGive()">Give ticked items</button>
+        <button class="btn-sm" onclick="giveTickAll(true)" style="margin-left:8px">Tick all</button>
+        <button class="btn-sm" onclick="giveTickAll(false)">Untick all</button>
+      </div>
+      <div class="adm-msg" id="admGiveOut"></div>
     </div>
   </div>
 </main>
@@ -1092,6 +1106,31 @@ async function admUnbanQuick(acct,room){
   try{ await fetch(API+'/site/admin/unban?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'who='+acct+'&room='+(room||'')}); }catch(e){}
   loadBans();
+}
+async function admGiveSearch(){
+  var t=authToken(), q=document.getElementById('giveSearch').value.trim(), el=document.getElementById('giveResults');
+  el.innerHTML='<div class="d" style="padding:12px">Searching…</div>';
+  try{
+    var r=await fetch(API+'/site/admin/give/search?access_token='+encodeURIComponent(t)+'&q='+encodeURIComponent(q),{cache:'no-store'});
+    var d=await r.json();
+    if(!d.length){ el.innerHTML='<div class="d" style="padding:12px">No items found.</div>'; return; }
+    el.innerHTML=d.map(function(x){
+      return '<label class="notif-item" style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" class="give-cb" value="'+esc(x.id)+'" style="width:auto"> '+esc(x.name)+'</label>';
+    }).join('');
+  }catch(e){ el.innerHTML='<div class="adm-msg err" style="padding:12px">Search failed.</div>'; }
+}
+function giveTickAll(v){ document.querySelectorAll('#giveResults .give-cb').forEach(function(c){ c.checked=v; }); }
+async function admGive(){
+  var t=authToken(), m=document.getElementById('admGiveOut');
+  var who=document.getElementById('giveWho').value.trim();
+  var ids=[].slice.call(document.querySelectorAll('#giveResults .give-cb:checked')).map(function(c){return c.value;}).join(',');
+  if(!who){ m.className='adm-msg err'; m.textContent='Enter a player.'; return; }
+  if(!ids){ m.className='adm-msg err'; m.textContent='Tick at least one item.'; return; }
+  m.className='adm-msg'; m.textContent='Sending…';
+  var body='to='+encodeURIComponent(who)+'&ids='+encodeURIComponent(ids)+'&msg='+encodeURIComponent(document.getElementById('giveMsg').value);
+  try{ var r=await fetch(API+'/site/admin/give?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||'';
+  }catch(e){ m.className='adm-msg err'; m.textContent='Failed.'; }
 }
 var admRoomsData=[];
 async function loadAdminRooms(){
