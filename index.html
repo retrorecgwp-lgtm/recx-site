@@ -1,699 +1,282 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>RecX</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Jost:wght@300..800&family=Noto+Sans:wght@300..700&display=swap" rel="stylesheet">
-<style>
+using RecServer2023.Endpoints.Account;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using static RecServer2023.Endpoints.Http;
 
-:root{
-  --bg:#1d1d1d; --nav:#171717; --panel:#232323; --card:#2a2a2a; --card2:#262626;
-  --line:#343434; --line2:#2e2e2e;
-  --txt:#e9e9e9; --txt2:#d8d8d8; --mut:#9a9a9a; --mut2:#696969;
-  --orange:#ff6727; --orange-d:#d64100; --green:#68b631; --blue:#3860be;
-  --r-card:10px; --r-pill:50px; --r-btn:6.5px;
-  --maxw:1180px; --nav-h:64px;
-  /* flat solid placeholder tones */
-  --ph1:#2e2e2e; --ph2:#2a2d31; --ph3:#312b2b; --ph4:#2b3130; --ph5:#302e35; --ph6:#333030;
+namespace RecServer2023.Endpoints.Rooms;
+
+// Read-only JSON for the public website (recx.lol). CORS-open GET endpoints, no auth (public info only).
+//   GET /site/catalog         -> the category lists the site shows (hot, new, originals, staff, ...)
+//   GET /site/room/{id}        -> one room's full detail (thumbnail, visits, cheers, tags, photos)
+// Staff Picks are read from Data\staffpicks.json (a JSON array of room ids), empty if the file is missing.
+public static class SiteApi
+{
+    public static void MapSiteApi(this WebApplication app, string dataDir)
+    {
+        string photosFile = Path.Combine(dataDir, "photos.json");
+        string staffFile = Path.Combine(dataDir, "staffpicks.json");
+
+        void Cors(HttpContext ctx) => ctx.Response.Headers["Access-Control-Allow-Origin"] = "*";
+
+        string BaseUrl(HttpContext ctx)
+        {
+            string scheme = ctx.Request.Headers["X-Forwarded-Proto"].ToString();
+            if (string.IsNullOrEmpty(scheme)) scheme = ctx.Request.Scheme;
+            return $"{scheme}://{ctx.Request.Host}/";
+        }
+        // Built-in client art (e.g. "DefaultImgPurple") has no file extension -> no web url, the site shows a solid tile.
+        string ImgUrl(string baseUrl, string imageName)
+            => (imageName == "" || !imageName.Contains('.')) ? "" : baseUrl + imageName;
+
+        int I(JsonObject o, string k) => int.TryParse(o[k]?.ToString(), out var n) ? n : 0;
+        string S(JsonObject o, string k) => o[k]?.ToString() ?? "";
+
+        string NameOf(int acct)
+        {
+            var a = Accounts.Find(acct);
+            return a?["Username"]?.ToString() ?? a?["DisplayName"]?.ToString() ?? "Coach";
+        }
+
+        JsonObject Card(int id, string baseUrl)
+        {
+            var r = CustomRooms.Build(id, 0);
+            var stats = r["Stats"] as JsonObject ?? new JsonObject();
+            return new JsonObject
+            {
+                ["id"] = id,
+                ["name"] = S(r, "Name"),
+                ["creator"] = NameOf(I(r, "CreatorAccountId")),
+                ["cheers"] = I(stats, "CheerCount"),
+                ["visits"] = RoomImages.Visits(id),
+                ["image"] = ImgUrl(baseUrl, S(r, "ImageName"))
+            };
+        }
+
+        List<int> OfficialIds() => RoomCatalog.Rooms.Keys.Where(k => k != 1 && k < 50).OrderBy(k => k).ToList();
+
+        List<int> HotIds()
+        {
+            var ids = new List<int>();
+            ids.AddRange(OfficialIds());
+            ids.AddRange(CustomRooms.PublicIds());
+            var act = RoomActivity.Now();
+            return ids.Select((id, ix) => (id, ix))
+                      .OrderByDescending(x => act.TryGetValue(x.id, out var a) ? a.players : 0)
+                      .ThenByDescending(x => act.TryGetValue(x.id, out var a) ? a.instances : 0)
+                      .ThenByDescending(x => RoomImages.Visits(x.id))
+                      .ThenBy(x => x.ix)
+                      .Select(x => x.id).Distinct().ToList();
+        }
+
+        List<int> StaffIds()
+        {
+            var l = new List<int>();
+            try
+            {
+                if (File.Exists(staffFile) && JsonNode.Parse(File.ReadAllText(staffFile)) is JsonArray sa)
+                    foreach (var n in sa) if (int.TryParse(n?.ToString(), out var sid)) l.Add(sid);
+            }
+            catch { }
+            return l;
+        }
+
+        JsonArray Cards(IEnumerable<int> ids, string baseUrl, int take)
+        {
+            var arr = new JsonArray();
+            foreach (var id in ids.Take(take)) { try { arr.Add(Card(id, baseUrl)); } catch { } }
+            return arr;
+        }
+
+        app.MapGet("/site/catalog", (HttpContext ctx) =>
+        {
+            Cors(ctx);
+            string b = BaseUrl(ctx);
+            var cat = new JsonObject
+            {
+                ["hot"] = Cards(HotIds(), b, 24),
+                ["new"] = Cards(CustomRooms.PublicIds(), b, 24),
+                ["originals"] = Cards(OfficialIds(), b, 24),
+                ["rising"] = new JsonArray(),
+                ["favorites"] = new JsonArray(),
+                ["subscriptions"] = new JsonArray(),
+                ["staff"] = Cards(StaffIds(), b, 24)
+            };
+            return Raw(cat.ToJsonString());
+        });
+
+        app.MapGet("/site/room/{id:int}", (HttpContext ctx, int id) =>
+        {
+            Cors(ctx);
+            if (!CustomRooms.CanSee(id, 0) && !RoomCatalog.Rooms.ContainsKey(id)) return Results.NotFound();
+            string b = BaseUrl(ctx);
+            var r = CustomRooms.Build(id, 0);
+            var stats = r["Stats"] as JsonObject ?? new JsonObject();
+
+            var tags = new JsonArray();
+            if (r["Tags"] is JsonArray ta)
+                foreach (var t in ta)
+                {
+                    string s = t is JsonObject to ? (to["Tag"]?.ToString() ?? "") : (t?.ToString() ?? "");
+                    if (s != "") tags.Add(s);
+                }
+
+            string pub = "";
+            if (DateTime.TryParse(S(r, "PublishedAt"), out var pd)) pub = pd.ToString("MMMM dd yyyy");
+            else if (DateTime.TryParse(S(r, "CreatedAt"), out var cd)) pub = cd.ToString("MMMM dd yyyy");
+
+            var photos = new JsonArray();
+            try
+            {
+                if (File.Exists(photosFile) && JsonNode.Parse(File.ReadAllText(photosFile)) is JsonObject pf && pf["Images"] is JsonArray pa)
+                    foreach (var n in pa)
+                        if (n is JsonObject o && (o["RoomId"]?.GetValue<int>() ?? 0) == id)
+                        {
+                            int t = o["Type"]?.GetValue<int>() ?? 0;
+                            if (t == 4 || t == 5) continue;
+                            string nm = o["ImageName"]?.ToString() ?? "";
+                            if (nm == "") continue;
+                            if (!nm.Contains('.')) nm += ".jpg";
+                            photos.Insert(0, new JsonObject { ["image"] = ImgUrl(b, nm) });
+                        }
+            }
+            catch { }
+
+            var d = new JsonObject
+            {
+                ["id"] = id,
+                ["name"] = S(r, "Name"),
+                ["creator"] = NameOf(I(r, "CreatorAccountId")),
+                ["description"] = S(r, "Description"),
+                ["cheers"] = I(stats, "CheerCount"),
+                ["likes"] = I(stats, "CheerCount"),
+                ["visits"] = RoomImages.Visits(id),
+                ["published"] = pub,
+                ["capacity"] = 20,
+                ["platforms"] = new JsonArray("pc", "mobile", "vr"),
+                ["tags"] = tags,
+                ["image"] = ImgUrl(b, S(r, "ImageName")),
+                ["photos"] = photos
+            };
+            return Raw(d.ToJsonString());
+        });
+
+        // ---- search: people + rooms (inventions/events empty for now) ----
+        int Subs(int acct) { try { return JsonSerializer.SerializeToNode(Social.Reputation(acct))?["SubscriberCount"]?.GetValue<int>() ?? 0; } catch { return 0; } }
+        bool IsDev(int acct) => acct != 0 && (acct == Accounts.DevAccountId || acct == 5);
+
+        app.MapGet("/site/search", (HttpContext ctx) =>
+        {
+            Cors(ctx);
+            string b = BaseUrl(ctx);
+            string q = (ctx.Request.Query["q"].FirstOrDefault() ?? "").Trim();
+            var people = new JsonArray();
+            var rooms = new JsonArray();
+            if (q != "")
+            {
+                foreach (var p in Accounts.Search(q))
+                {
+                    var node = JsonSerializer.SerializeToNode(p)!.AsObject();
+                    int aid = node["accountId"]?.GetValue<int>() ?? 0;
+                    if (aid <= 1) continue;
+                    people.Add(new JsonObject
+                    {
+                        ["id"] = aid,
+                        ["username"] = node["username"]?.ToString() ?? "",
+                        ["displayName"] = node["displayName"]?.ToString() ?? "",
+                        ["image"] = ImgUrl(b, Photos.ProfileImage(aid)),
+                        ["subscribers"] = Subs(aid),
+                        ["isDev"] = IsDev(aid)
+                    });
+                }
+                var ids = new List<int>();
+                ids.AddRange(OfficialIds());
+                ids.AddRange(CustomRooms.PublicIds());
+                foreach (var id in ids.Distinct())
+                {
+                    if (!CustomRooms.CanSee(id, 0)) continue;
+                    var r = CustomRooms.Build(id, 0);
+                    if (S(r, "Name").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                    { try { rooms.Add(Card(id, b)); } catch { } }
+                    if (rooms.Count >= 24) break;
+                }
+            }
+            return Raw(new JsonObject { ["people"] = people, ["rooms"] = rooms, ["inventions"] = new JsonArray(), ["events"] = new JsonArray() }.ToJsonString());
+        });
+
+        // ---- one player's profile: identity + rooms made + photos taken + feed (tagged in) ----
+        app.MapGet("/site/player/{id:int}", (HttpContext ctx, int id) =>
+        {
+            Cors(ctx);
+            var a = Accounts.Find(id);
+            if (a == null || id == 1) return Results.NotFound();
+            string b = BaseUrl(ctx);
+            string user = S(a, "Username"), disp = S(a, "DisplayName"); if (disp == "") disp = user;
+            string joined = ""; if (DateTime.TryParse(S(a, "CreatedAt"), out var jd)) joined = jd.ToString("MMMM dd yyyy");
+
+            var rooms = new JsonArray();
+            foreach (var rid in CustomRooms.OwnedBy(id)) { try { rooms.Add(Card(rid, b)); } catch { } }
+
+            var photos = new JsonArray();
+            var feed = new JsonArray();
+            try
+            {
+                if (File.Exists(photosFile) && JsonNode.Parse(File.ReadAllText(photosFile)) is JsonObject pf && pf["Images"] is JsonArray pa)
+                    foreach (var n in pa)
+                    {
+                        if (n is not JsonObject o) continue;
+                        int t = o["Type"]?.GetValue<int>() ?? 0; if (t == 4) continue;
+                        string nm = o["ImageName"]?.ToString() ?? ""; if (nm == "") continue;
+                        if (!nm.Contains('.')) nm += ".jpg";
+                        int taker = o["PlayerId"]?.GetValue<int>() ?? 0;
+                        int rid = o["RoomId"]?.GetValue<int>() ?? 0;
+                        string roomName = RoomCatalog.Rooms.TryGetValue(rid, out var rm) ? rm.Item1 : "";
+                        string ts = o["CreatedAt"]?.ToString() ?? "";
+                        string created = DateTime.TryParse(ts, out var cd) ? cd.ToString("MMM d yyyy") : "";
+                        var taggedNames = new JsonArray(); bool meTagged = false;
+                        if (o["TaggedPlayerIds"] is JsonArray tg)
+                            foreach (var x in tg)
+                            {
+                                int xi = x?.GetValue<int>() ?? 0; if (xi == id) meTagged = true;
+                                var ua = Accounts.Find(xi); if (ua != null) taggedNames.Add(ua["Username"]?.ToString() ?? ("Player" + xi));
+                            }
+                        var entry = new JsonObject
+                        {
+                            ["id"] = o["Id"]?.GetValue<int>() ?? 0,
+                            ["image"] = ImgUrl(b, nm),
+                            ["room"] = roomName,
+                            ["roomId"] = rid,
+                            ["cheers"] = o["CheerCount"]?.GetValue<int>() ?? 0,
+                            ["created"] = created,
+                            ["ts"] = ts
+                        };
+                        if (taker == id) photos.Insert(0, entry.DeepClone());
+                        if (meTagged)
+                        {
+                            var fe = entry.DeepClone()!.AsObject();
+                            fe["by"] = NameOf(taker);
+                            fe["tagged"] = taggedNames.DeepClone();
+                            feed.Insert(0, fe);
+                        }
+                    }
+            }
+            catch { }
+
+            var prof = new JsonObject
+            {
+                ["id"] = id,
+                ["username"] = user,
+                ["displayName"] = disp,
+                ["bio"] = a["Bio"]?.ToString() ?? "",
+                ["image"] = ImgUrl(b, Photos.ProfileImage(id)),
+                ["subscribers"] = Subs(id),
+                ["joined"] = joined,
+                ["isDev"] = IsDev(id),
+                ["rooms"] = rooms,
+                ["photos"] = photos,
+                ["feed"] = feed,
+                ["events"] = new JsonArray()
+            };
+            return Raw(prof.ToJsonString());
+        });
+    }
 }
-*{box-sizing:border-box}
-html,body{margin:0;padding:0}
-body{background:var(--bg);color:var(--txt);font-family:'Noto Sans',system-ui,sans-serif;
-  -webkit-font-smoothing:antialiased;line-height:1.5;}
-a{color:inherit;text-decoration:none}
-h1,h2,h3,.disp{font-family:'Jost','Noto Sans',sans-serif;letter-spacing:.2px}
-img{display:block;max-width:100%}
-.wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
-.icn{width:22px;height:22px;fill:currentColor;flex:none}
-.icn-sm{width:18px;height:18px;fill:currentColor;flex:none}
-.hidden{display:none !important}
-
-/* ---------- NAV ---------- */
-header.nav{position:sticky;top:0;z-index:50;background:var(--nav);
-  border-bottom:1px solid var(--line2);height:var(--nav-h);display:flex;align-items:center}
-.nav .wrap{display:flex;align-items:center;gap:8px;width:100%}
-.logo{display:flex;align-items:center;gap:6px;font-family:'Jost',sans-serif;font-weight:800;
-  font-size:27px;letter-spacing:.5px;padding-right:10px}
-.logo b{color:var(--orange);font-weight:800}
-.nav-links{display:flex;align-items:center;gap:4px;margin-left:6px}
-.nav-link{display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:var(--r-btn);
-  color:var(--txt2);font-weight:600;font-size:14.5px;transition:.15s;cursor:pointer}
-.nav-link:hover{background:#ffffff0f;color:#fff}
-.nav-spacer{flex:1}
-.nav-right{display:flex;align-items:center;gap:8px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;
-  font-family:'Noto Sans',sans-serif;font-weight:700;font-size:14.5px;border-radius:var(--r-btn);
-  padding:10px 18px;transition:.15s;line-height:1}
-.btn-text{background:transparent;color:var(--txt2);padding:10px 14px}
-.btn-text:hover{background:#ffffff0f;color:#fff}
-.btn-orange{background:var(--orange);color:#fff}
-.btn-orange:hover{background:var(--orange-d)}
-.btn-outline{background:transparent;color:var(--txt2);border:1px solid var(--line)}
-.btn-outline:hover{background:#ffffff0f;color:#fff;border-color:#4a4a4a}
-.icon-btn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
-  background:transparent;color:var(--txt2);border:0;cursor:pointer;transition:.15s}
-.icon-btn:hover{background:#ffffff0f;color:#fff}
-
-/* ---------- HERO SHOWCASE ---------- */
-main{padding:22px 0 60px}
-.showcase{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:26px}
-.show-card{position:relative;border-radius:var(--r-card);overflow:hidden;aspect-ratio:16/10;
-  border:1px solid var(--line2);cursor:pointer;transition:.2s}
-.show-card:hover{transform:translateY(-3px);border-color:#4a4a4a}
-.show-card .bg{position:absolute;inset:0;background-size:cover;background-position:center}
-.show-card.c1 .bg{background:var(--ph1)}
-.show-card.c2 .bg{background:var(--ph2)}
-.show-card.c3 .bg{background:var(--ph3)}
-.show-card .shade{position:absolute;inset:0;
-  background:linear-gradient(to top,#000000b0 0%,#00000040 45%,#0000 72%)}
-.show-cta{position:absolute;left:18px;right:18px;bottom:16px;display:flex;align-items:flex-end;
-  justify-content:space-between;gap:10px}
-.show-cta .t{font-family:'Jost',sans-serif;font-weight:600;font-size:21px;color:#fff;
-  text-shadow:0 1px 6px #0007;line-height:1.15}
-.show-cta .arrow{width:30px;height:30px;border-radius:50%;background:#ffffff26;backdrop-filter:blur(3px);
-  display:grid;place-items:center;color:#fff;flex:none}
-.tag{position:absolute;top:13px;left:14px;background:#00000066;backdrop-filter:blur(3px);
-  color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;
-  padding:5px 10px;border-radius:var(--r-pill)}
-
-/* ---------- PILLS ---------- */
-.pills{display:flex;gap:10px;margin:4px 0 24px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:var(--r-pill);
-  background:var(--card);border:1px solid var(--line);color:var(--txt2);font-weight:600;
-  font-size:14px;cursor:pointer;transition:.15s;white-space:nowrap}
-.pill:hover{background:#323232;color:#fff;border-color:#454545}
-.pill.active{background:var(--orange);border-color:var(--orange);color:#fff}
-.pill .icn-sm{opacity:.9;width:16px;height:16px}
-
-/* ---------- PANEL / FEATURED ---------- */
-.panel{background:var(--panel);border:1px solid var(--line2);border-radius:var(--r-card);
-  padding:22px 22px 26px}
-.panel-head{display:flex;align-items:center;gap:14px;margin-bottom:4px}
-.panel-head h2{margin:0;font-size:22px;font-weight:600}
-.panel-head .sub{color:var(--mut);font-size:14px;margin:2px 0 0}
-.hr{border:0;border-top:1px solid var(--line);margin:16px 0 20px}
-
-.rooms{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-.room{border-radius:var(--r-card);overflow:hidden;background:var(--card2);border:1px solid var(--line2);
-  cursor:pointer;transition:.2s}
-.room:hover{transform:translateY(-3px);border-color:#4a4a4a}
-.room .thumb{aspect-ratio:1/1;background-size:cover;background-position:center;position:relative;background-color:var(--ph1)}
-.room .thumb .ov{position:absolute;inset:0;background:linear-gradient(to top,#000000d9,#0000 55%);z-index:1}
-.room .meta{position:absolute;left:12px;right:12px;bottom:10px;z-index:2}
-.room .rn{font-family:'Jost',sans-serif;font-weight:600;font-size:16px;color:#fff;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.room .stats{display:flex;gap:14px;margin-top:3px;color:#dcdcdc;font-size:12.5px;align-items:center}
-.room .stats span{display:inline-flex;align-items:center;gap:4px}
-
-.empty{padding:46px 10px;text-align:center;color:var(--mut)}
-.empty .big{font-family:'Jost',sans-serif;font-size:18px;color:var(--txt2);margin-bottom:6px}
-
-/* status */
-.statusbar{display:flex;align-items:center;gap:10px;margin:26px 0 0;padding:14px 18px;
-  background:var(--card);border:1px solid var(--line2);border-radius:var(--r-card);font-size:14px;color:var(--txt2)}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #68b63130}
-.dot.off{background:#c23b3b;box-shadow:0 0 0 4px #c23b3b30}
-
-/* ---------- ROOM DETAIL ---------- */
-.back{display:inline-flex;align-items:center;gap:7px;color:var(--mut);font-weight:600;font-size:14px;
-  cursor:pointer;margin:4px 0 18px;transition:.15s}
-.back:hover{color:#fff}
-.detail{display:grid;grid-template-columns:1.35fr 1fr;gap:30px;align-items:start}
-.detail .hero{border-radius:var(--r-card);overflow:hidden;aspect-ratio:16/10;background:var(--ph2);
-  background-size:cover;background-position:center;border:1px solid var(--line2)}
-.d-title{font-family:'Jost',sans-serif;font-weight:700;font-size:34px;margin:0;line-height:1.1}
-.d-creator{color:var(--mut);font-weight:600;font-size:15px;margin:4px 0 14px}
-.d-creator b{color:var(--orange);font-weight:700}
-.d-desc{color:var(--txt2);font-size:15px;margin:0 0 18px;max-width:440px}
-.d-actions{display:flex;gap:10px;margin-bottom:16px}
-.d-actions .btn{padding:12px 30px;font-size:15px}
-.d-social{display:flex;align-items:center;gap:16px;margin-bottom:18px;color:var(--txt2)}
-.d-like{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
-.d-tags{display:flex;flex-wrap:wrap;gap:8px}
-.d-tag{background:var(--card);border:1px solid var(--line);color:var(--txt2);font-size:13px;
-  padding:5px 12px;border-radius:var(--r-pill)}
-.d-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:26px 0 0;
-  padding:22px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.d-stat{text-align:center}
-.d-stat .k{font-family:'Jost',sans-serif;font-size:13px;text-transform:uppercase;letter-spacing:.6px;
-  color:var(--mut);margin-bottom:8px}
-.d-stat .v{font-weight:700;font-size:16px;color:var(--txt)}
-.d-stat .plat{display:flex;gap:10px;justify-content:center;color:var(--txt);align-items:center}
-.d-tabs{display:flex;gap:30px;margin:26px 0 0;border-bottom:1px solid var(--line)}
-.d-tab{padding:0 2px 12px;font-family:'Jost',sans-serif;font-weight:600;font-size:15px;color:var(--mut);
-  cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:.15s}
-.d-tab.active{color:var(--orange);border-bottom-color:var(--orange)}
-.photos{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px}
-.photo{aspect-ratio:16/10;border-radius:var(--r-card);background:var(--ph4);border:1px solid var(--line2)}
-
-/* ---------- FOOTER ---------- */
-footer{border-top:1px solid var(--line2);margin-top:50px;padding:34px 0 46px;background:var(--nav)}
-.foot{display:flex;flex-wrap:wrap;gap:26px;justify-content:space-between;align-items:flex-start}
-.foot .logo{font-size:23px}
-.foot-links{display:flex;gap:40px;flex-wrap:wrap}
-.foot-col h4{font-family:'Jost',sans-serif;font-size:13px;text-transform:uppercase;letter-spacing:.6px;
-  color:var(--mut);margin:0 0 12px}
-.foot-col a{display:block;color:var(--txt2);font-size:14px;padding:4px 0;transition:.15s;cursor:pointer}
-.foot-col a:hover{color:var(--orange)}
-.disc{max-width:var(--maxw);margin:28px auto 0;padding:18px 20px 0;border-top:1px solid var(--line2);
-  color:var(--mut2);font-size:12px;line-height:1.6}
-
-/* ---------- LIGHT THEME ---------- */
-html[data-theme="light"]{
-  --bg:#f4f4f6; --nav:#ffffff; --panel:#ffffff; --card:#eeeef1; --card2:#f1f1f4;
-  --line:#e2e2e6; --line2:#ececef;
-  --txt:#1b1b1f; --txt2:#333338; --mut:#6c6c74; --mut2:#9a9aa2;
-  --ph1:#e6e6ea; --ph2:#e8e9ee; --ph3:#efe8e8; --ph4:#e7eeec; --ph5:#eceaf1; --ph6:#efe9e9;
-}
-html[data-theme="light"] .nav{box-shadow:0 1px 0 var(--line2)}
-html[data-theme="light"] .nav-link:hover,html[data-theme="light"] .btn-text:hover,
-html[data-theme="light"] .icon-btn:hover,html[data-theme="light"] .pill:hover{background:#00000008;color:#000}
-
-/* ---------- GEAR MENU ---------- */
-.menu-wrap{position:relative}
-.menu{position:absolute;right:0;top:48px;background:var(--panel);border:1px solid var(--line);
-  border-radius:10px;min-width:170px;padding:6px;box-shadow:0 12px 30px #0006;z-index:60}
-.menu a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:7px;
-  color:var(--txt2);font-size:14.5px;font-weight:600;cursor:pointer}
-.menu a:hover{background:#ffffff0f;color:var(--txt)}
-html[data-theme="light"] .menu a:hover{background:#00000008}
-
-/* ---------- SHOP ---------- */
-.shop-hero{border-radius:14px;overflow:hidden;border:2px solid #7a4dff;
-  background:linear-gradient(120deg,#3a1d6e 0%,#2a2250 55%,var(--panel) 55%);
-  display:grid;grid-template-columns:1fr 1fr;gap:0;margin-bottom:26px}
-.shop-hero .l{padding:34px 30px}
-.shop-hero .r{padding:34px 30px;background:var(--panel)}
-.shop-kick{color:#36c6ff;font-weight:800;font-family:'Jost',sans-serif;font-size:15px;margin:0 0 6px}
-.shop-hero h2{margin:0 0 16px;font-size:30px;font-weight:700}
-.shop-hero .tag2{font-family:'Jost',sans-serif;font-weight:700;font-size:26px;line-height:1.15;color:#fff;margin:0 0 18px}
-.perk{display:flex;align-items:center;gap:10px;color:#eee;font-size:15px;margin:9px 0}
-.perk svg{fill:#36c6ff;flex:none}
-.shop-note{color:#cfc3ff;font-size:14px;margin:14px 0 0}
-.shop-sec{background:var(--panel);border:1px solid var(--line2);border-radius:var(--r-card);
-  padding:22px;margin-bottom:20px;text-align:center}
-.shop-sec h3{margin:0 0 6px;font-size:20px}
-.shop-sec p{color:var(--mut);margin:0;font-size:14.5px}
-.soon{display:inline-block;margin-top:12px;background:var(--card);border:1px solid var(--line);
-  color:var(--mut);font-weight:700;font-size:13px;padding:7px 16px;border-radius:var(--r-pill)}
-
-/* ---------- LOGIN ---------- */
-.auth{max-width:420px;margin:30px auto 0;background:var(--panel);border:1px solid var(--line2);
-  border-radius:14px;padding:30px}
-.auth h2{margin:0 0 4px;font-size:24px}
-.auth .sub{color:var(--mut);font-size:14px;margin:0 0 20px}
-.auth label{display:block;font-size:13px;font-weight:700;color:var(--txt2);margin:14px 0 6px}
-.auth input{width:100%;padding:11px 13px;background:var(--bg);border:1px solid var(--line);
-  border-radius:var(--r-btn);color:var(--txt);font-size:15px}
-.auth input:focus{outline:none;border-color:var(--orange)}
-.auth .row{display:flex;align-items:center;justify-content:space-between;margin:18px 0 0}
-.auth .check{display:flex;align-items:center;gap:8px;color:var(--txt2);font-size:14px}
-.auth .btn{padding:11px 26px}
-.auth .note{margin-top:18px;font-size:13.5px;color:var(--mut);text-align:center;line-height:1.6}
-.auth .note a{color:var(--orange);font-weight:600;cursor:pointer}
-.auth-msg{background:#ff67271a;border:1px solid #ff672744;color:#ffb089;font-size:14px;
-  padding:12px 14px;border-radius:var(--r-btn);margin-bottom:18px}
-
-/* ---------- COOKIE BANNER ---------- */
-.cookie{position:fixed;left:16px;right:16px;bottom:16px;max-width:620px;margin:0 auto;z-index:70;
-  background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;
-  display:flex;align-items:center;gap:16px;box-shadow:0 14px 40px #0007}
-.cookie p{margin:0;font-size:13.5px;color:var(--txt2);flex:1}
-.cookie .btn{padding:9px 20px;white-space:nowrap}
-
-/* ---------- RESPONSIVE ---------- */
-@media(max-width:900px){
-  .rooms{grid-template-columns:repeat(2,1fr)}
-  .showcase{grid-template-columns:1fr;gap:14px}
-  .show-card{aspect-ratio:16/9}
-  .nav-links{display:none}
-  .detail{grid-template-columns:1fr;gap:20px}
-  .photos{grid-template-columns:repeat(2,1fr)}
-  .shop-hero{grid-template-columns:1fr}
-}
-@media(max-width:560px){
-  .rooms{grid-template-columns:1fr 1fr}
-  .btn-dl-text{display:none}
-  .nav-right .btn-text{display:none}
-  .d-title{font-size:27px}
-}
-</style>
-</head>
-<body>
-
-<!-- ================= NAV ================= -->
-<header class="nav">
-  <div class="wrap">
-    <a class="logo" onclick="goHome()">Rec<b>X</b></a>
-    <nav class="nav-links">
-      <a class="nav-link" onclick="openShop()">
-        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zM7.17 14.75l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.86-7.01L21.42 4H5.21l-.94-2H1v2h2l3.6 7.59-1.35 2.45C4.52 15.37 5.48 17 7 17h12v-2H7.42c-.14 0-.25-.11-.25-.25z"/></svg>
-        Shop</a>
-      <a class="nav-link">
-        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zm0 7.5L4.21 6 12 2.5 19.79 6 12 9.5zM2 17l10 5 10-5v-7l-10 5L2 10v7z"/></svg>
-        Creator Hub</a>
-    </nav>
-    <div class="nav-spacer"></div>
-    <div class="nav-right">
-      <button class="icon-btn" title="Search" onclick="openSearch()">
-        <svg class="icn" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-      </button>
-      <button class="btn btn-text" onclick="openLogin()">Login</button>
-      <a class="btn btn-orange" href="#download">
-        <svg class="icn-sm" viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
-        <span class="btn-dl-text">Download</span></a>
-      <div class="menu-wrap">
-        <button class="icon-btn" title="Settings" onclick="toggleGear(event)">
-          <svg class="icn" viewBox="0 0 24 24"><path d="M19.14 12.94a7.49 7.49 0 0 0 .05-.94 7.49 7.49 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54a7 7 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.26 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.49 7.49 0 0 0 0 1.88L2.38 14.5a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96a7 7 0 0 0 1.62.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z"/></svg>
-        </button>
-        <div class="menu hidden" id="gearMenu">
-          <a onclick="acceptCookies();closeGear()"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zm-3 9a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 9 11zm.5 6A1.5 1.5 0 1 1 11 15.5 1.5 1.5 0 0 1 9.5 17zm5-1A1.5 1.5 0 1 1 16 14.5 1.5 1.5 0 0 1 14.5 16z"/></svg> Cookies</a>
-          <a onclick="toggleTheme()" id="themeItem"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 5 5 5 5 0 0 0-5-5zm0-5v2m0 16v2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M2 12h2m16 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg> <span id="themeLabel">Light Mode</span></a>
-          <a href="https://discord.gg/xNcJPYH8VN" target="_blank" rel="noopener"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zM12 6a4 4 0 0 0-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5a4 4 0 0 0-4-4z"/></svg> Support</a>
-        </div>
-      </div>
-    </div>
-  </div>
-</header>
-
-<!-- ================= HOME VIEW ================= -->
-<main id="homeView">
-  <div class="wrap">
-
-    <!-- HERO SHOWCASE -->
-    <section class="showcase">
-      <a class="show-card c1">
-        <div class="bg"></div><div class="shade"></div>
-        <span class="tag">Creator Hub</span>
-        <div class="show-cta">
-          <div class="t">Build Your<br>Own Rooms</div>
-          <div class="arrow"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5v10z"/></svg></div>
-        </div>
-      </a>
-      <a class="show-card c2" href="#download">
-        <div class="bg"></div><div class="shade"></div>
-        <span class="tag">Free</span>
-        <div class="show-cta">
-          <div class="t">Download<br>For Free</div>
-          <div class="arrow"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5v10z"/></svg></div>
-        </div>
-      </a>
-      <a class="show-card c3">
-        <div class="bg"></div><div class="shade"></div>
-        <span class="tag">Community</span>
-        <div class="show-cta">
-          <div class="t">Join the<br>RecX Discord</div>
-          <div class="arrow"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5v10z"/></svg></div>
-        </div>
-      </a>
-    </section>
-
-    <!-- CATEGORY PILLS -->
-    <section class="pills" id="pills"></section>
-
-    <!-- ROOMS -->
-    <section class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 id="catTitle">Hot Rooms</h2>
-          <p class="sub" id="catSub">The most active rooms in RecX right now</p>
-        </div>
-      </div>
-      <hr class="hr">
-      <div class="rooms" id="rooms"></div>
-    </section>
-
-    <!-- SERVER STATUS -->
-    <div class="statusbar">
-      <span class="dot" id="statusDot"></span>
-      <span id="statusText"><b>RecX servers online</b> — come hang out</span>
-    </div>
-
-  </div>
-</main>
-
-<!-- ================= ROOM DETAIL VIEW ================= -->
-<main id="roomView" class="hidden">
-  <div class="wrap">
-    <span class="back" onclick="goHome()">
-      <svg class="icn-sm" viewBox="0 0 24 24"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg> Back</span>
-    <div class="detail" id="detail"></div>
-    <div class="d-tabs">
-      <div class="d-tab active" id="tabPhotos" onclick="setTab('photos')">
-        <svg class="icn-sm" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:5px"><path d="M12 15.2A3.2 3.2 0 1 0 12 8.8a3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.17L15 2H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg>Photos</div>
-      <div class="d-tab" id="tabEvents" onclick="setTab('events')">
-        <svg class="icn-sm" viewBox="0 0 24 24" style="vertical-align:-3px;margin-right:5px"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 15H5V9h14v10z"/></svg>Events</div>
-    </div>
-    <div id="photosPane">
-      <div class="photos" id="photos"></div>
-      <div class="empty hidden" id="photosEmpty"><div class="big">No photos yet</div>Be the first to snap one in this room.</div>
-    </div>
-    <div id="eventsPane" class="hidden">
-      <div class="empty"><div class="big">No events scheduled</div>Check back later for meetups in this room.</div>
-    </div>
-  </div>
-</main>
-
-<!-- ================= SHOP VIEW ================= -->
-<main id="shopView" class="hidden">
-  <div class="wrap">
-    <div class="shop-hero">
-      <div class="l">
-        <p class="shop-kick">The Best Deal in RecX!</p>
-        <div class="tag2">RecX Plus<br>Membership</div>
-        <div class="perk"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg> Monthly tokens</div>
-        <div class="perk"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg> Full access to the season pass</div>
-        <div class="perk"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg> Free weekly 4-star box</div>
-        <p class="shop-note">Boost our Discord to unlock RecX Plus — no payment needed.</p>
-      </div>
-      <div class="r">
-        <p class="shop-kick">How to get it</p>
-        <h2>Boost the Discord</h2>
-        <div class="perk"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg> Boost the RecX Discord server</div>
-        <div class="perk"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg> RR+ unlocks automatically in-game</div>
-        <div class="perk"><svg class="icn-sm" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg> Keeps RecX free for everyone</div>
-        <div style="margin-top:20px">
-          <a class="btn btn-orange" href="https://discord.gg/xNcJPYH8VN" target="_blank" rel="noopener">Boost on Discord</a>
-        </div>
-      </div>
-    </div>
-
-    <div class="shop-sec">
-      <h3>Donations</h3>
-      <p>Support RecX directly and help cover server costs.</p>
-      <span class="soon">Coming soon!!</span>
-    </div>
-
-    <div class="shop-sec">
-      <h3>Tokens</h3>
-      <p>Buy token packs to spend in the store.</p>
-      <span class="soon">Coming soon</span>
-    </div>
-  </div>
-</main>
-
-<!-- ================= LOGIN VIEW ================= -->
-<main id="loginView" class="hidden">
-  <div class="wrap">
-    <div class="auth">
-      <h2>Log in</h2>
-      <p class="sub">Use your in-game RecX username (or email) and password.</p>
-      <div class="auth-msg" id="loginMsg" style="display:none"></div>
-      <label>Username or Email</label>
-      <input id="loginUser" type="text" placeholder="Username or email" autocomplete="username">
-      <label>Password</label>
-      <input id="loginPass" type="password" placeholder="Password" autocomplete="current-password">
-      <div class="row">
-        <label class="check"><input type="checkbox" id="loginRemember" checked style="width:auto"> Remember me</label>
-        <button class="btn btn-orange" onclick="doLogin()">Login</button>
-      </div>
-      <p class="note">Don't have an account? <a href="#download">Download RecX</a> to create one.</p>
-    </div>
-  </div>
-</main>
-
-<!-- ================= FOOTER ================= -->
-<footer>
-  <div class="wrap foot">
-    <div>
-      <a class="logo" onclick="goHome()">Rec<b>X</b></a>
-      <p style="color:var(--mut);font-size:13.5px;max-width:260px;margin:12px 0 0">
-        A private, community-run revival of the classic build. Made by players, for players.</p>
-    </div>
-    <div class="foot-links">
-      <div class="foot-col">
-        <h4>Play</h4>
-        <a href="#download">Download</a>
-        <a onclick="goHome()">Rooms</a>
-        <a>Shop</a>
-        <a>Creator Hub</a>
-      </div>
-      <div class="foot-col">
-        <h4>Community</h4>
-        <a>Discord</a>
-        <a>News</a>
-        <a>Events</a>
-      </div>
-      <div class="foot-col">
-        <h4>About</h4>
-        <a>Status</a>
-        <a>Support</a>
-      </div>
-    </div>
-  </div>
-  <div class="disc">
-    RecX is a fan-made, non-commercial project and is not affiliated with, endorsed by, or associated with
-    Rec Room Inc. &ldquo;Rec Room&rdquo; and related marks are trademarks of their respective owners.
-    &copy; 2026 RecX.
-  </div>
-</footer>
-
-<!-- ================= COOKIE BANNER ================= -->
-<div class="cookie" id="cookie" style="display:none">
-  <p>RecX uses only essential cookies to keep the site working. No tracking.</p>
-  <button class="btn btn-orange" onclick="acceptCookies()">Accept</button>
-</div>
-
-<script>
-// ============ CONFIG ============
-// Point this at your server. The site asks it for live room lists + room details.
-// Until those endpoints exist, the page falls back to the sample data below so it still renders.
-const API = 'https://api.recx.lol';
-
-// ============ ICONS ============
-const cheer='<svg viewBox="0 0 24 24" width="13" height="13" fill="#ff6727"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
-const eye='<svg viewBox="0 0 24 24" width="13" height="13" fill="#cfcfcf"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zm0 12A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7A2.5 2.5 0 1 0 12 14a2.5 2.5 0 0 0 0-5z"/></svg>';
-const I={
-  hot:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67z"/></svg>',
-  new:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2z"/></svg>',
-  originals:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>',
-  rising:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/></svg>',
-  favorites:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
-  subscriptions:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>',
-  staff:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>',
-  pc:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z"/></svg>',
-  mobile:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M17 1.01 7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg>',
-  vr:'<svg class="icn-sm" viewBox="0 0 24 24"><path d="M20.74 6H3.21C2.55 6 2 6.57 2 7.28v8.44c0 .69.52 1.28 1.21 1.28h4.79c.52 0 .96-.32 1.14-.79l1.13-3.16c.17-.47.61-.79 1.12-.79h1.21c.51 0 .95.32 1.12.79l1.13 3.16c.18.47.62.79 1.14.79h4.79c.69 0 1.21-.59 1.21-1.28V7.28C22 6.57 21.43 6 20.74 6z"/></svg>',
-  like:'<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>',
-  share:'<svg class="icn" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>'
-};
-
-// ============ CATEGORIES ============
-const CATS=[
-  {key:'hot',          label:'Hot',               title:'Hot Rooms',            sub:'The most active rooms in RecX right now'},
-  {key:'new',          label:'New',               title:'New Rooms',            sub:'The latest rooms added to RecX'},
-  {key:'originals',    label:'Rec Room Originals', title:'Rec Room Originals',   sub:'The built-in rooms everyone starts with'},
-  {key:'rising',       label:'Rising Rooms',      title:'Rising Rooms',         sub:'Rooms gaining traction fast'},
-  {key:'favorites',    label:'Favorites',         title:'Favorites',            sub:'Rooms you have favorited'},
-  {key:'subscriptions',label:'My Subscriptions',  title:'My Subscriptions',     sub:'Creators you follow'},
-  {key:'staff',        label:'Staff Picks',       title:'Staff Picks',          sub:'Hand-picked by the RecX team'},
-];
-
-// ============ SAMPLE FALLBACK (used until the server endpoint is live) ============
-const SAMPLE={
-  hot:[
-    {id:2,name:'^RecCenter',creator:'Coach',cheers:'1.2k',visits:'340'},
-    {id:1001,name:'^Paintball',creator:'Coach',cheers:'980',visits:'210'},
-    {id:1002,name:'^Dodgeball',creator:'Coach',cheers:'760',visits:'150'},
-    {id:1003,name:'^LaserTag',creator:'Coach',cheers:'640',visits:'120'},
-    {id:1004,name:'^Isle of Lush',creator:'Coach',cheers:'540',visits:'98'},
-    {id:1005,name:'^Quest',creator:'Coach',cheers:'500',visits:'88'},
-    {id:1006,name:'^Golf',creator:'Coach',cheers:'410',visits:'74'},
-    {id:1007,name:'^Soccer',creator:'Coach',cheers:'360',visits:'61'},
-  ],
-  new:[
-    {id:1021,name:'FBIballs',creator:'GWP',cheers:'44',visits:'19'},
-    {id:1020,name:'WinterLodge',creator:'Monster',cheers:'31',visits:'12'},
-  ],
-  originals:[
-    {id:2,name:'^RecCenter',creator:'Coach',cheers:'1.2k',visits:'340'},
-    {id:1001,name:'^Paintball',creator:'Coach',cheers:'980',visits:'210'},
-    {id:1002,name:'^Dodgeball',creator:'Coach',cheers:'760',visits:'150'},
-    {id:1003,name:'^LaserTag',creator:'Coach',cheers:'640',visits:'120'},
-  ],
-  rising:[],
-  favorites:[],
-  subscriptions:[],
-  staff:[
-    {id:2,name:'^RecCenter',creator:'Coach',cheers:'1.2k',visits:'340'},
-    {id:1004,name:'^Isle of Lush',creator:'Coach',cheers:'540',visits:'98'},
-  ],
-};
-
-let catalog=null;       // live data once fetched
-let currentCat='hot';
-
-// ============ DATA ============
-async function loadCatalog(){
-  try{
-    const r=await fetch(API+'/site/catalog',{cache:'no-store'});
-    if(r.ok){ catalog=await r.json(); return true; }
-  }catch(e){}
-  return false;
-}
-function roomsFor(key){
-  const src=(catalog&&catalog[key])||SAMPLE[key]||[];
-  return src;
-}
-
-// ============ RENDER: PILLS ============
-function renderPills(){
-  document.getElementById('pills').innerHTML=CATS.map(c=>
-    `<button class="pill${c.key===currentCat?' active':''}" onclick="selectCat('${c.key}')">${I[c.key]||''} ${c.label}</button>`
-  ).join('');
-}
-function selectCat(key){
-  currentCat=key;
-  const c=CATS.find(x=>x.key===key);
-  document.getElementById('catTitle').textContent=c.title;
-  document.getElementById('catSub').textContent=c.sub;
-  renderPills();
-  renderRooms();
-}
-
-// ============ RENDER: ROOM GRID ============
-function renderRooms(){
-  const list=roomsFor(currentCat);
-  const el=document.getElementById('rooms');
-  if(!list.length){
-    let msg={rising:'No rising rooms yet',favorites:'No favorites yet',subscriptions:'No subscriptions yet'}[currentCat]||'Nothing here yet';
-    let sub ={favorites:'Log in and favorite rooms to see them here.',subscriptions:'Log in and follow creators to see them here.'}[currentCat]||'Check back soon.';
-    el.style.display='block';
-    el.innerHTML=`<div class="empty"><div class="big">${msg}</div>${sub}</div>`;
-    return;
-  }
-  el.style.display='grid';
-  el.innerHTML=list.map((r,i)=>{
-    const ph=`var(--ph${(i%6)+1})`;
-    const bg=r.image?`background-image:url('${r.image}')`:`background-color:${ph}`;
-    return `<a class="room" onclick="openRoom(${r.id})">
-      <div class="thumb" style="${bg}">
-        <div class="ov"></div>
-        <div class="meta">
-          <div class="rn">${esc(r.name)}</div>
-          <div class="stats"><span>${cheer}${r.cheers??0}</span><span>${eye}${r.visits??0}</span></div>
-        </div>
-      </div>
-    </a>`;
-  }).join('');
-}
-
-// ============ RENDER: ROOM DETAIL ============
-async function openRoom(id){
-  let d=null;
-  try{
-    const r=await fetch(API+'/site/room/'+id,{cache:'no-store'});
-    if(r.ok) d=await r.json();
-  }catch(e){}
-  if(!d){
-    // fallback: find it in whatever list we have + fill defaults
-    let base=null;
-    for(const k in SAMPLE){ const f=(roomsFor(k)).find(x=>x.id===id); if(f){base=f;break;} }
-    base=base||{id,name:'Room '+id,creator:'Coach',cheers:'0',visits:'0'};
-    d={id,name:base.name,creator:base.creator,description:'A social hub to meet and mingle with friends new and old.',
-       cheers:base.cheers,likes:base.cheers,visits:base.visits,published:'',capacity:12,
-       platforms:['pc','mobile','vr'],tags:['hangout','social','meetup'],image:base.image||'',photos:[]};
-  }
-  renderDetail(d);
-  document.getElementById('homeView').classList.add('hidden');
-  document.getElementById('roomView').classList.remove('hidden');
-  setTab('photos');
-  window.scrollTo(0,0);
-}
-function renderDetail(d){
-  const img=d.image?`style="background-image:url('${d.image}')"`:'';
-  const plat=(d.platforms||[]).map(p=>I[p]||'').join('');
-  const tags=(d.tags||[]).map(t=>`<span class="d-tag">#${esc(t)}</span>`).join('');
-  document.getElementById('detail').innerHTML=`
-    <div class="hero" ${img}></div>
-    <div>
-      <h1 class="d-title">${esc(d.name)}</h1>
-      <div class="d-creator">@<b>${esc(d.creator||'Coach')}</b></div>
-      <p class="d-desc">${esc(d.description||'')}</p>
-      <div class="d-actions">
-        <a class="btn btn-orange" href="#download">Play</a>
-        <button class="btn btn-outline">Meetup</button>
-      </div>
-      <div class="d-social">
-        <span class="d-like">${I.like} ${d.likes??d.cheers??0}</span>
-        <span class="icon-btn" title="Share">${I.share}</span>
-      </div>
-      <div class="d-tags">${tags}</div>
-      <div class="d-stats">
-        <div class="d-stat"><div class="k">Room Visits</div><div class="v">${d.visits??0}</div></div>
-        <div class="d-stat"><div class="k">Published</div><div class="v">${d.published||'—'}</div></div>
-        <div class="d-stat"><div class="k">Capacity</div><div class="v">${d.capacity??12}</div></div>
-        <div class="d-stat"><div class="k">Platforms</div><div class="v"><div class="plat">${plat}</div></div></div>
-      </div>
-    </div>`;
-  // photos
-  const ph=document.getElementById('photos'), em=document.getElementById('photosEmpty');
-  const photos=d.photos||[];
-  if(!photos.length){ ph.innerHTML=''; em.classList.remove('hidden'); }
-  else{ em.classList.add('hidden'); ph.innerHTML=photos.map(p=>{
-    const bg=p.image?`style="background-image:url('${p.image}');background-size:cover;background-position:center"`:'';
-    return `<div class="photo" ${bg}></div>`; }).join(''); }
-}
-function setTab(t){
-  document.getElementById('tabPhotos').classList.toggle('active',t==='photos');
-  document.getElementById('tabEvents').classList.toggle('active',t==='events');
-  document.getElementById('photosPane').classList.toggle('hidden',t!=='photos');
-  document.getElementById('eventsPane').classList.toggle('hidden',t!=='events');
-}
-function showOnly(id){
-  ['homeView','roomView','shopView','loginView'].forEach(v=>
-    document.getElementById(v).classList.toggle('hidden', v!==id));
-  window.scrollTo(0,0);
-}
-function goHome(){ showOnly('homeView'); }
-function openShop(){ closeGear(); showOnly('shopView'); }
-function openLogin(){ closeGear(); showOnly('loginView'); document.getElementById('loginMsg').style.display='none'; }
-function openSearch(){ /* Pass 2: search overlay + player profiles */ alert('Search is coming in the next update.'); }
-
-// ---- gear menu ----
-function toggleGear(e){ e.stopPropagation(); document.getElementById('gearMenu').classList.toggle('hidden'); }
-function closeGear(){ document.getElementById('gearMenu').classList.add('hidden'); }
-document.addEventListener('click', ()=>closeGear());
-
-// ---- theme ----
-function applyTheme(t){
-  document.documentElement.setAttribute('data-theme', t);
-  try{ localStorage.setItem('recx_theme', t); }catch(e){}
-  var lbl=document.getElementById('themeLabel'); if(lbl) lbl.textContent = t==='dark' ? 'Light Mode' : 'Dark Mode';
-}
-function toggleTheme(){ applyTheme(document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark'); }
-
-// ---- cookies ----
-function acceptCookies(){ try{ localStorage.setItem('recx_cookies','1'); }catch(e){} var c=document.getElementById('cookie'); if(c) c.style.display='none'; }
-
-// ---- login (Pass 3 wires this to your in-game accounts) ----
-function doLogin(){
-  var m=document.getElementById('loginMsg');
-  m.style.display='block';
-  m.textContent='Web login is being set up — hang tight, it’s coming in the next update.';
-}
-
-// ============ UTIL ============
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-
-// ============ INIT ============
-(async function(){
-  // theme
-  var t='dark'; try{ t=localStorage.getItem('recx_theme')||'dark'; }catch(e){}
-  applyTheme(t);
-  // cookie banner
-  var ok=false; try{ ok=localStorage.getItem('recx_cookies')==='1'; }catch(e){}
-  if(!ok){ var c=document.getElementById('cookie'); if(c) c.style.display='flex'; }
-  renderPills();
-  const live = await loadCatalog();     // live if available, else sample
-  renderRooms();
-  if(!live){
-    document.getElementById('statusText').innerHTML='<b>RecX</b> — showing sample rooms (live data connecting)';
-  }
-})();
-</script>
-</body>
-</html>
