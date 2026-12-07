@@ -463,7 +463,7 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     <!-- SERVER STATUS -->
     <div class="statusbar">
       <span class="dot" id="statusDot"></span>
-      <span id="statusText"><b>RecX servers online</b> Updates are on discord!</span>
+      <span id="statusText"><b>RecX servers online</b> Join the discord!</span>
     </div>
 
   </div>
@@ -581,6 +581,16 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     <span class="back" onclick="goHome()">
       <svg class="icn-sm" viewBox="0 0 24 24"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg> Back</span>
     <h1 style="font-family:'Jost',sans-serif;margin:6px 0 20px">Dev Admin</h1>
+
+    <div class="adm-sec">
+      <h3>Developers</h3>
+      <p class="d">Add or remove dev access (applies in-game and on the website).</p>
+      <input id="devWho" placeholder="Player (name or ID)" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:8px 10px;margin-right:8px">
+      <button class="btn btn-orange" onclick="admDev('add')">Make dev</button>
+      <button class="btn-sm" onclick="admDev('remove')" style="margin-left:8px">Remove</button>
+      <div class="adm-msg" id="admDevMsg"></div>
+      <div id="admDevList" style="margin-top:10px"></div>
+    </div>
 
     <div class="adm-sec">
       <h3>Import a room</h3>
@@ -715,7 +725,7 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     <div>
       <a class="logo" onclick="goHome()">Rec<b>X</b></a>
       <p style="color:var(--mut);font-size:13.5px;max-width:260px;margin:12px 0 0">
-         Made by players, for players.</p>
+        A private, community-run revival of the classic build. Made by players, for players.</p>
     </div>
     <div class="foot-links">
       <div class="foot-col">
@@ -1122,7 +1132,31 @@ function logout(){ try{ localStorage.removeItem('recx_token'); localStorage.remo
 function openSelf(){ closeMenus(); var a=authAcct(); if(a) openPlayer(a.id); }
 
 // ---- dev admin ----
-function openAdmin(){ closeMenus(); var a=authAcct(); if(!a||!a.isDev) return; showOnly('adminView'); loadAdminRooms(); loadBans(); }
+function openAdmin(){ closeMenus(); var a=authAcct(); if(!a||!a.isDev) return; showOnly('adminView'); loadAdminRooms(); loadBans(); loadDevs(); }
+async function loadDevs(){
+  var t=authToken(), el=document.getElementById('admDevList');
+  try{
+    var r=await fetch(API+'/site/admin/devs?access_token='+encodeURIComponent(t),{cache:'no-store'});
+    if(!r.ok){ el.innerHTML=''; return; }
+    var d=await r.json();
+    el.innerHTML=d.map(function(x){
+      return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.id+(x.owner?' · owner':'')+'</span></span>'+
+        (x.owner?'<span class="st pub">owner</span>':'<button class="btn-sm danger" onclick="admDevQuick('+x.id+')">Remove</button>')+'</div>';
+    }).join('');
+  }catch(e){}
+}
+async function admDev(action){
+  var t=authToken(), m=document.getElementById('admDevMsg'), who=document.getElementById('devWho').value.trim();
+  if(!who){ m.className='adm-msg err'; m.textContent='Enter a player.'; return; }
+  try{ var r=await fetch(API+'/site/admin/dev/'+action+'?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'who='+encodeURIComponent(who)});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||''; if(d.success) document.getElementById('devWho').value=''; loadDevs();
+  }catch(e){ m.className='adm-msg err'; m.textContent='Failed.'; }
+}
+async function admDevQuick(id){
+  var t=authToken();
+  try{ await fetch(API+'/site/admin/dev/remove?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'who='+id}); }catch(e){}
+  loadDevs();
+}
 
 // ---- dev chat ----
 var dcTimer=null, dcLastId=0, dcInit=false;
