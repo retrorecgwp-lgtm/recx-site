@@ -514,26 +514,17 @@ function goHome(){
   window.scrollTo(0,0);
 }
 
-// ============ STATUS ============
-async function loadStatus(){
-  try{
-    const r=await fetch(API+'/serverstatus',{cache:'no-store'});
-    if(!r.ok) throw 0;
-  }catch(e){
-    document.getElementById('statusDot').classList.add('off');
-    document.getElementById('statusText').innerHTML='<b>RecX servers offline</b> — back soon';
-  }
-}
-
 // ============ UTIL ============
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 // ============ INIT ============
 (async function(){
   renderPills();
-  await loadCatalog();     // live if available, else sample
+  const live = await loadCatalog();     // live if available, else sample
   renderRooms();
-  loadStatus();
+  if(!live){
+    document.getElementById('statusText').innerHTML='<b>RecX</b> — showing sample rooms (live data connecting)';
+  }
 })();
 </script>
 </body>
