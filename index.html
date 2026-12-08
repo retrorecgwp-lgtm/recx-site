@@ -1322,11 +1322,12 @@ async function loadAdminRooms(){
 function renderAdminRooms(){
   var el=document.getElementById('admRooms');
   var q=(document.getElementById('admRoomSearch').value||'').trim().toLowerCase();
+  // Don't dump every room (long scroll). Show nothing until you search.
+  if(!q){ el.innerHTML='<div class="d">Search by name, owner, or #id to find a room.</div>'; return; }
   var list=admRoomsData.filter(function(x){
-    if(!q) return true;
     return (x.name||'').toLowerCase().includes(q) || String(x.owner)===q || String(x.id)===q.replace('#','');
   });
-  if(!list.length){ el.innerHTML='<div class="d">No rooms'+(q?' match.':'.')+'</div>'; return; }
+  if(!list.length){ el.innerHTML='<div class="d">No rooms match.</div>'; return; }
   el.innerHTML=list.map(function(x){
     var st=x.down?'<span class="st down">TAKEN DOWN</span>':(x.isPublic?'<span class="st pub">public</span>':'<span class="st">private</span>');
     var act=x.down
