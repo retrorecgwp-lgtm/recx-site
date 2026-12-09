@@ -631,6 +631,15 @@ html[data-theme="light"] .res-person:hover{background:#00000008}
     </div>
 
     <div class="adm-sec">
+      <h3>Server restart warning</h3>
+      <p class="d">Warn everyone in-game that the server is about to restart. Send this right before you deploy.</p>
+      <input id="maintMins" type="number" value="2" min="0" style="width:90px;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--txt);padding:9px 11px;margin-right:8px">
+      <span style="color:var(--mut);font-size:13.5px;margin-right:8px">minutes</span>
+      <button class="btn btn-orange" onclick="admMaintenance()">Send warning</button>
+      <div class="adm-msg" id="admMaintMsg"></div>
+    </div>
+
+    <div class="adm-sec">
       <h3>Bans</h3>
       <p class="d">Ban or unban a player. Leave Room blank to ban from the whole game.</p>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px">
@@ -1333,7 +1342,10 @@ function renderAdminRooms(){
     var act=x.down
       ? '<button class="btn-sm go" onclick="admRoom(\'restore\','+x.id+')">Restore</button>'
       : '<button class="btn-sm" onclick="admRoom(\'takedown\','+x.id+')">Take down</button>';
-    return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.id+' · owner '+x.owner+'</span></span>'+st+act+
+    var staff=x.staff
+      ? '<button class="btn-sm go" onclick="admStaff(\'remove\','+x.id+')">★ Staff pick</button>'
+      : '<button class="btn-sm" onclick="admStaff(\'add\','+x.id+')">☆ Staff pick</button>';
+    return '<div class="adm-row"><span class="rn">'+esc(x.name)+' <span class="st">#'+x.id+' · owner '+x.owner+'</span></span>'+st+staff+act+
            '<button class="btn-sm danger" onclick="admRoom(\'delete\','+x.id+')">Delete</button></div>';
   }).join('');
 }
@@ -1342,6 +1354,19 @@ async function admRoom(action,id){
   var t=authToken();
   try{ await fetch(API+'/site/admin/room/'+action+'/'+id+'?access_token='+encodeURIComponent(t),{method:'POST'}); }catch(e){}
   loadAdminRooms();
+}
+async function admStaff(action,id){
+  var t=authToken();
+  try{ await fetch(API+'/site/admin/staffpick/'+action+'/'+id+'?access_token='+encodeURIComponent(t),{method:'POST'}); }catch(e){}
+  loadAdminRooms();
+}
+async function admMaintenance(){
+  var t=authToken(), m=document.getElementById('admMaintMsg');
+  var mins=document.getElementById('maintMins').value||'2';
+  m.className='adm-msg'; m.textContent='Sending…';
+  try{ var r=await fetch(API+'/site/admin/maintenance?access_token='+encodeURIComponent(t),{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'minutes='+encodeURIComponent(mins)});
+    var d=await r.json(); m.className='adm-msg '+(d.success?'ok':'err'); m.textContent=d.message||'';
+  }catch(e){ m.className='adm-msg err'; m.textContent='Failed.'; }
 }
 async function admImport(){
   var t=authToken(), f=document.getElementById('admImportFile').files[0], m=document.getElementById('admImportMsg');
